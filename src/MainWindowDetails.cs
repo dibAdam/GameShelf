@@ -111,6 +111,7 @@ namespace GameShelf
             if (on && Current == null) return;
             if (on == detailsView) return;
             detailsView = on;
+            if (on) StopTrailer(); else Dispatcher.BeginInvoke(new Action(ScheduleTrailer), DispatcherPriority.Background);
             if (on)
             {
                 UpdateDetails(true);

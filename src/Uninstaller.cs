@@ -46,6 +46,8 @@ namespace GameShelf
         public bool GameGone;
         public bool Cancelled;
         public string Error;
+        public string BackupPath;      // where the saves were zipped (null if not backed up)
+        public bool BackupFailed;      // the backup didn't work, so the saves were kept
     }
 
     public static class Uninstaller
@@ -558,7 +560,7 @@ namespace GameShelf
 
         // ------------------------------------------------------------------ doing it
 
-        public static UninstallResult Run(UninstallPlan p, bool withLeftovers, LibraryData lib, Action<UninstallProgress> report, Func<bool> cancelled)
+        public static UninstallResult Run(UninstallPlan p, bool withLeftovers, LibraryData lib, Action<UninstallProgress> report, Func<bool> cancelled, bool backupSaves = false)
         {
             var res = new UninstallResult();
             var prog = new UninstallProgress { Total = p.TotalBytes(withLeftovers) };
@@ -606,6 +608,14 @@ namespace GameShelf
                     Thread.Sleep(750);
                 }
                 if (p.Method == "uninstaller") Thread.Sleep(1500);   // let it release its own files
+            }
+
+            // 1b. zip the saves first; if that fails, the saves are kept
+            if (withLeftovers && backupSaves && p.Leftovers.Any(Directory.Exists))
+            {
+                stage("Backing up your saves");
+                try { res.BackupPath = SaveBackups.Create(p.Game, p.Leftovers.Where(Directory.Exists).ToList()).ZipPath; }
+                catch (Exception ex) { Log.Error(ex); res.BackupFailed = true; withLeftovers = false; prog.Total = p.GameBytes; }
             }
 
             // 2. whatever is left of the game folder, plus saves/settings

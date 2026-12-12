@@ -50,7 +50,8 @@ $wpf = Join-Path $fw 'WPF'
 $refs = @(
     "$wpf\PresentationFramework.dll", "$wpf\PresentationCore.dll", "$wpf\WindowsBase.dll",
     "$fw\System.Xaml.dll", "$fw\System.Web.Extensions.dll", "$fw\System.Windows.Forms.dll",
-    "$fw\System.Drawing.dll", "$fw\System.Core.dll", "$fw\System.dll", "$fw\System.Xml.dll"
+    "$fw\System.Drawing.dll", "$fw\System.Core.dll", "$fw\System.dll", "$fw\System.Xml.dll",
+    "$fw\System.Management.dll", "$fw\System.IO.Compression.dll", "$fw\System.IO.Compression.FileSystem.dll"
 ) | ForEach-Object { "/reference:$_" }
 $files = Get-ChildItem $src -Filter *.cs | ForEach-Object { $_.FullName }
 & "$fw\csc.exe" /nologo /target:winexe /optimize+ /codepage:65001 /platform:anycpu "/out:$out\GameShelf.exe" "/win32icon:$ico" @refs @files

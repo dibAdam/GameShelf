@@ -89,6 +89,7 @@ namespace GameShelf
             header.Children.Add(ht);
             DockPanel.SetDock(header, Dock.Top);
             dock.Children.Add(header);
+            if (nextMenuExtra != null) { DockPanel.SetDock(nextMenuExtra, Dock.Top); dock.Children.Add(nextMenuExtra); nextMenuExtra = null; }
 
             var legend = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 18, 0, 0) };
             legend.Children.Add(LegendItem("✕", "Select"));
@@ -277,45 +278,6 @@ namespace GameShelf
         // ================================================================ main menu: a control-center dock
         void OpenMainMenu() { OpenMainMenu(0); }
 
-        void OpenMainMenu(int at)
-        {
-            var items = new List<MenuEntry>();
-            items.Add(new MenuEntry("Scan for games", "Look for new games in Steam, Epic, Riot and your game folders", () => { CloseOverlay(); Scan(); }).I(""));
-            items.Add(new MenuEntry("Add a game", "Pick any game's .exe file to add it", () => { CloseOverlay(); AddManual(); }).I(""));
-            items.Add(new MenuEntry("Game folders", lib.ScanFolders.Count == 0 ? "No folders yet" : "Watching " + string.Join(",  ", lib.ScanFolders), () => OpenFolders(0)).I(""));
-            items.Add(new MenuEntry("Settings", "Start with Windows, shortcuts, sounds and music", () => OpenSettings(0)).I(""));
-            int hidden = lib.Games.Count(g => g.Hidden);
-            items.Add(new MenuEntry(showHidden ? "Hide hidden" : "Hidden games",
-                showHidden ? "Hidden games are showing. Select to tuck them away again." : (hidden == 0 ? "No hidden games" : hidden + " hidden · select to show them"), () =>
-            {
-                showHidden = !showHidden;
-                var keep = Current == null ? null : Current.Id;
-                RebuildTiles(keep);
-                OpenMainMenu(4);
-            }).I(showHidden ? "" : ""));
-            if (Ds4.Installed)
-                items.Add(new MenuEntry("DS4Windows", "Open the controller app", () =>
-                {
-                    CloseOverlay();
-                    try
-                    {
-                        var psi = new System.Diagnostics.ProcessStartInfo(Ds4.Exe);
-                        psi.UseShellExecute = true;
-                        psi.WorkingDirectory = System.IO.Path.GetDirectoryName(Ds4.Exe);
-                        System.Diagnostics.Process.Start(psi);
-                    }
-                    catch (Exception ex) { Log.Error(ex); }
-                }).I(""));
-            items.Add(new MenuEntry(fullScreen ? "Window" : "Full screen", fullScreen ? "Show GameShelf in a window (F11)" : "Fill the screen (F11)", () => { CloseOverlay(); ApplyFullScreen(!fullScreen); }).I(fullScreen ? "" : ""));
-            if (lib.RunInBackground)
-            {
-                items.Add(new MenuEntry("Close", "GameShelf keeps waiting in the background" + ShortcutHint(), Close).I(""));
-                items.Add(new MenuEntry("Quit", "Close GameShelf and stop the background helper", () => { Agent.Stop(); Close(); }).I(""));
-            }
-            else
-                items.Add(new MenuEntry("Exit", "Close GameShelf", Close).I(""));
-            ShowDock(items, at);
-        }
 
         void ShowDock(List<MenuEntry> items, int startSel)
         {

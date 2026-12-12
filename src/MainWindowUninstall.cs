@@ -114,7 +114,7 @@ namespace GameShelf
         {
             var g = p.Game;
             long total = p.TotalBytes(leftovers);
-            string what = GameInfo.Size(total) + (leftovers && p.Leftovers.Count > 0 ? " including your saves and settings" : "");
+            string what = GameInfo.Size(total) + (leftovers && p.Leftovers.Count > 0 ? (lib.BackupSaves ? " (your saves are backed up first)" : " including your saves and settings") : "");
             var items = new List<MenuEntry>
             {
                 new MenuEntry("Keep the game", null, () => ShowUninstallReview(p, leftovers, backTo)).I(""),
@@ -158,7 +158,8 @@ namespace GameShelf
                     lastStage = stage;
                 }), DispatcherPriority.Background);
             };
-            Task.Run(() => Uninstaller.Run(p, leftovers, snapshotLib, report, () => cancelWait))
+            bool backup = lib.BackupSaves;
+            Task.Run(() => Uninstaller.Run(p, leftovers, snapshotLib, report, () => cancelWait, backup))
                 .ContinueWith(t =>
                 {
                     uninstalling = false;
@@ -178,6 +179,7 @@ namespace GameShelf
                 return;
             }
             if (r.Error != null) { Toast("Couldn't uninstall " + g.Name + ": " + r.Error); return; }
+            if (r.BackupFailed) Toast("Your saves couldn't be backed up, so they were kept");
             if (r.GameGone)
             {
                 // neighbour to land on afterwards
@@ -187,7 +189,7 @@ namespace GameShelf
                 RemoveFromLibrary(g, p.GameDir);
                 RebuildTiles(nextId);
                 Sfx.Play(Snd.Toast);
-                Toast("Uninstalled " + g.Name + "  ·  " + GameInfo.Size(r.Freed) + " freed" + (r.Failed > 0 ? "  ·  " + r.Failed + " files were in use and stay for now" : ""));
+                Toast("Uninstalled " + g.Name + "  ·  " + GameInfo.Size(r.Freed) + " freed" + (r.BackupPath != null ? "  \u00B7  saves backed up" : "") + (r.Failed > 0 ? "  ·  " + r.Failed + " files were in use and stay for now" : ""));
             }
             else
             {

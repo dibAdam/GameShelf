@@ -146,6 +146,32 @@ namespace GameShelf
                     var r2 = Uninstaller.Run(p2, false, lib, pr => { }, () => false);
                     check(r2.Failed == 1 && File.Exists(locked), "a file in use is counted as not removed (failed=" + r2.Failed + ")");
                 }
+
+                // ---- saves are backed up before they're deleted, and can be put back exactly
+                var fake3 = Path.Combine(games, "Fake Game 3");
+                file(Path.Combine(fake3, "Game3.exe"), 8);
+                var saveDir3 = Path.Combine(roaming, "Fake Game 3");
+                var s3a = file(Path.Combine(saveDir3, "slot1.sav"), 33);
+                var s3b = file(Path.Combine(saveDir3, @"profiles\deep\settings.ini"), 5);
+                var before3 = File.ReadAllBytes(s3b);
+                var g3 = new GameEntry { Id = "folder:fake3", Name = "Fake Game 3", Source = "PC", InstallDir = fake3, LaunchTarget = Path.Combine(fake3, "Game3.exe") };
+                lib.Games.Add(g3);
+                var p3 = Uninstaller.Plan(g3, lib);
+                p3.Leftovers = new List<string> { saveDir3 }; p3.LeftoverBytes = Uninstaller.SizeOf(saveDir3);
+                p3.Shortcuts.Clear(); p3.RegistryKeys.Clear();
+                var r3 = Uninstaller.Run(p3, true, lib, pr => { }, () => false, true);
+                check(r3.BackupPath != null && File.Exists(r3.BackupPath) && !r3.BackupFailed, "saves zipped before uninstalling: " + r3.BackupPath);
+                check(!Directory.Exists(fake3) && !Directory.Exists(saveDir3), "game and save folder removed after the backup");
+                var b3 = SaveBackups.For(g3);
+                check(b3 != null && b3.Folders.Count == 1, "the backup is found again for the same game");
+                if (b3 != null)
+                {
+                    int n3 = SaveBackups.Restore(b3);
+                    check(n3 == 2 && File.Exists(s3a) && File.ReadAllBytes(s3b).SequenceEqual(before3), "restore puts both files back, byte for byte (" + n3 + " files)");
+                    SaveBackups.Delete(b3);
+                    check(!File.Exists(b3.ZipPath), "backup can be deleted");
+                }
+                foreach (var extra in SaveBackups.All().Where(x => x.GameId == "folder:fake3")) SaveBackups.Delete(extra);
             }
             catch (Exception ex) { check(false, "crashed: " + ex); }
             log.Insert(0, (bad == 0 ? "ALL PASSED" : bad + " FAILED") + "\r\n");

@@ -48,6 +48,9 @@ namespace GameShelf
         public long SizeBytes { get; set; }
         public DateTime? SizeChecked { get; set; }
         public List<PlaySession> Sessions { get; set; }
+        public string TrailerUrl { get; set; }
+        public bool TrailerTried { get; set; }
+        public string AccentColor { get; set; }     // "#rrggbb" picked from the cover, for the controller light bar
 
         public GameEntry()
         {
@@ -84,6 +87,17 @@ namespace GameShelf
         public bool MusicOff { get; set; }
         public int SoundVolume { get; set; }        // 20, 40, 60, 80 or 100 (%)
 
+        // Version 2
+        public bool GpuBoost { get; set; }          // games run on the dedicated graphics card
+        public bool PowerBoost { get; set; }        // "Best performance" power mode while a game runs (plugged in)
+        public bool LightbarMatch { get; set; }     // controller light bar takes the selected game's colour
+        public bool Rumble { get; set; }            // small controller rumble on select
+        public bool Trailers { get; set; }          // trailers play behind the home screen
+        public bool TrailerSound { get; set; }
+        public bool AutoDetect { get; set; }        // new games show up by themselves
+        public bool BackupSaves { get; set; }       // saves are zipped before an uninstall deletes them
+        public string Filter { get; set; }          // home screen filter: All, Recent, Most, Biggest, Unplayed, genre:<name>
+
         public LibraryData()
         {
             Games = new List<GameEntry>();
@@ -91,6 +105,8 @@ namespace GameShelf
             FetchArtwork = true;
             StartupMode = "Off";
             SoundVolume = 60;
+            GpuBoost = true; PowerBoost = true; LightbarMatch = true; Rumble = true;
+            Trailers = true; AutoDetect = true; BackupSaves = true; Filter = "All";
         }
     }
 

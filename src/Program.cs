@@ -20,6 +20,19 @@ namespace GameShelf
 
             if (args.Contains("--scan-only")) return ScanOnly();
             if (args.Contains("--fetch-info")) return FetchInfoCli();
+            if (args.Contains("--ds4-test")) return Ds4Test(args);
+            if (args.Contains("--boost-test"))
+            {
+                var lib = Store.Load(); var sb = new StringBuilder();
+                sb.AppendLine("gpu=" + PcBoost.DedicatedGpu + " power=" + PcBoost.PowerModeName + " plugged=" + PcBoost.PluggedIn + " battery=" + PcBoost.HasBattery);
+                foreach (var g in lib.Games) sb.AppendLine("  " + g.Name + ": " + string.Join(" | ", PcBoost.GameExes(g).Select(Path.GetFileName)));
+                sb.AppendLine("applied=" + PcBoost.ApplyGpu(lib.Games) + " onGpu=" + lib.Games.Count(PcBoost.IsOnGpu) + "/" + lib.Games.Count);
+                sb.AppendLine("applied again=" + PcBoost.ApplyGpu(lib.Games));
+                sb.AppendLine("undone=" + PcBoost.UndoGpu() + " onGpu after=" + lib.Games.Count(PcBoost.IsOnGpu));
+                File.WriteAllText(args[Array.IndexOf(args, "--boost-test") + 1], sb.ToString());
+                return 0;
+            }
+            if (args.Contains("--undo-system-changes")) { var r = PcBoost.UndoAll(); try { File.WriteAllText(Path.Combine(Store.Dir, "undo-result.txt"), r); } catch { } return 0; }
             int edi = Array.IndexOf(args, "--elevated-delete");
             if (edi >= 0 && edi + 1 < args.Length) return Uninstaller.ElevatedDelete(args[edi + 1]);
             int upi = Array.IndexOf(args, "--uninstall-plan");
@@ -99,6 +112,7 @@ namespace GameShelf
                     Store.Save(lib2);
                 }
                 if (ps4 && Ds4.Installed) Ds4.SetMode(false);
+                PcBoost.EndGame();
                 var psi = new ProcessStartInfo(ExePath, "--returned \"" + id + "\"");
                 psi.UseShellExecute = false;
                 Process.Start(psi);
@@ -292,6 +306,27 @@ namespace GameShelf
                 if (g.Name.IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0) { g.ControllerMode = mode == "PS4" ? "PS4" : "Xbox"; n++; }
             Store.Save(lib);
             return n;
+        }
+
+        // --ds4-test <report> [r g b]: reads the battery and sets the light bar (default: red, green, then back to blue)
+        static int Ds4Test(string[] args)
+        {
+            int i = Array.IndexOf(args, "--ds4-test");
+            string report = i + 1 < args.Length ? args[i + 1] : Path.Combine(Store.Dir, "ds4-test.txt");
+            var c = Controller.Instance;
+            var sb = new System.Text.StringBuilder();
+            c.RefreshBattery();
+            sb.AppendLine("found=" + c.Found + " bluetooth=" + c.Bluetooth + " battery=" + c.Battery + " charging=" + c.Charging);
+            byte[][] seq = { new byte[] { 255, 0, 0 }, new byte[] { 0, 255, 0 }, new byte[] { 0, 0, 255 } };
+            foreach (var s in seq)
+            {
+                c.SetLightbar(s[0], s[1], s[2]);
+                Thread.Sleep(2500);
+                sb.AppendLine("light bar " + s[0] + "," + s[1] + "," + s[2] + " sent");
+            }
+            sb.AppendLine("errors: " + (File.Exists(Path.Combine(Store.Dir, "error.log")) ? File.ReadAllLines(Path.Combine(Store.Dir, "error.log")).Reverse().Take(3).Count(l => l.Contains("Controller")) : 0));
+            File.WriteAllText(report, sb.ToString());
+            return 0;
         }
     }
 }

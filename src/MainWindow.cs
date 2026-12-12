@@ -281,6 +281,7 @@ namespace GameShelf
             StartTimers();
             PreloadFacts();
             WarmUp();
+            StartV2();
             Dispatcher.BeginInvoke(new Action(PrewarmUi), DispatcherPriority.ApplicationIdle);
             if (snapshotPath == null)
             {
@@ -304,9 +305,16 @@ namespace GameShelf
                 else if (snapMenu == "main-bg") { lib.RunInBackground = true; OpenMainMenu(8); }
                 else if (snapMenu == "details") ShowDetails(true);
                 else if (snapMenu == "uninstall") StartUninstall(Current);
+                else if (snapMenu == "storage") OpenStorage(0);
+                else if (snapMenu == "search") OpenSearch("el");
+                else if (snapMenu == "filters") OpenFilters(-1);
+                else if (snapMenu == "versions") OpenVersions(0);
+                else if (snapMenu == "library") OpenLibrary(0);
+                else if (snapMenu == "settings2") OpenSettings(12);
+                else if (snapMenu == "trailer") { var tt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; tt.Tick += (a2, b2) => { tt.Stop(); Activate(); StartTrailer(); }; tt.Start(); }
                 else if (snapMenu == "uninstall-confirm") ConfirmUninstall(Uninstaller.Plan(Current, lib), true, 0);
                 var t = new DispatcherTimer();
-                t.Interval = TimeSpan.FromSeconds(3);
+                t.Interval = TimeSpan.FromSeconds(snapMenu == "trailer" ? 30 : 3);
                 t.Tick += (a, b) => { t.Stop(); SaveSnapshot(); Close(); };
                 t.Start();
                 return;
@@ -853,10 +861,7 @@ namespace GameShelf
 
         void RebuildTiles(string keepId)
         {
-            visible = lib.Games.Where(g => showHidden || !g.Hidden)
-                .OrderByDescending(g => g.LastPlayed.HasValue ? g.LastPlayed.Value : DateTime.MinValue)
-                .ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+            visible = FilterAndSort(lib.Games.Where(g => showHidden || !g.Hidden)).ToList();
             foreach (var old in tiles) rowCanvas.Children.Remove(old.Box);
             tiles.Clear();
             foreach (var g in visible)
@@ -901,7 +906,7 @@ namespace GameShelf
         void Move(int delta)
         {
             int to = Math.Max(0, Math.Min(tiles.Count - 1, sel + delta));
-            if (to == sel) { Sfx.Play(Snd.Bump); Nudge(delta); return; }
+            if (to == sel) { Sfx.Play(Snd.Bump); Rumble(0.2, 45); Nudge(delta); return; }
             MoveTo(to);
         }
 
@@ -919,6 +924,7 @@ namespace GameShelf
         void MoveTo(int i)
         {
             if (tiles.Count == 0 || i == sel || i < 0 || i >= tiles.Count) return;
+            StopTrailer();
             int dir = i > sel ? 1 : -1;
             var now = DateTime.UtcNow;
             rapidMove = (now - lastMoveAt).TotalMilliseconds < 200;
@@ -969,7 +975,7 @@ namespace GameShelf
 
         void UpdateInfo()
         {
-            countText.Text = visible.Count == 1 ? "1 game" : visible.Count + " games";
+            countText.Text = CountLabel();
             var g = Current;
             if (g == null)
             {
@@ -1028,7 +1034,8 @@ namespace GameShelf
             var g = Current;
             int token = ++heroToken;
             if (g == null) { ShowHero(null, false); TintTo(DefaultTint); return; }
-            TintTo(GameColor(g, 0.5, 150));
+            ApplyAccent(g);
+            ScheduleTrailer();
             string hero = Util.Exists(g.HeroPath) ? g.HeroPath : null;
             string blur = hero == null ? (Util.Exists(g.CoverPath) ? g.CoverPath : (Util.Exists(g.HeaderPath) ? g.HeaderPath : null)) : null;
             if (hero == null && blur == null) { ShowHero(null, false); return; }
@@ -1110,7 +1117,7 @@ namespace GameShelf
                     bool xbox = s.Profile == null || s.Profile == "Default";
                     text = (s.Wireless ? "Wireless" : "Wired") + (xbox ? "  \u00B7  Xbox mode" : "  \u00B7  PS4 mode");
                 }
-                ctrlText.Text = text;
+                UpdateBatteryStatus(text);
                 ctrlDot.Fill = good ? goodBrush : Dim(0.35);
             }, ui);
         }
@@ -1128,6 +1135,7 @@ namespace GameShelf
             }
             if (state == UiState.Input)
             {
+                if (SearchKey(e)) { e.Handled = true; return; }
                 if (e.Key == Key.Enter)
                 {
                     var v = inputBox.Text;
@@ -1139,6 +1147,10 @@ namespace GameShelf
                 else if (e.Key == Key.Escape) { CloseOverlay(); e.Handled = true; }
                 return;
             }
+            // on the home screen, typing a letter starts a search (Y, M and O keep their shortcuts)
+            if (state == UiState.Main && !detailsView && Keyboard.Modifiers == ModifierKeys.None && e.Key != Key.Y && e.Key != Key.M && e.Key != Key.O && KeyChar(e.Key) != null)
+            { OpenSearch(KeyChar(e.Key)); e.Handled = true; return; }
+            if (state == UiState.Main && (e.Key == Key.F3 || (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control))) { OpenSearch(null); e.Handled = true; return; }
             Cmd? c = null;
             switch (e.Key)
             {
@@ -1208,6 +1220,7 @@ namespace GameShelf
                 prevButtons = st.Gamepad.wButtons; // ignore buttons already held when the pad appears
                 return;
             }
+            Controller.Instance.PadIndex = padIndex;
             var b = st.Gamepad.wButtons;
             var gp = st.Gamepad;
             if (state == UiState.Capture)
@@ -1239,7 +1252,7 @@ namespace GameShelf
             prevButtons = b;
             if (pressed == 0) return;
             HideCursor();
-            if ((pressed & XInput.A) != 0) Do(Cmd.Accept);
+            if ((pressed & XInput.A) != 0) { Rumble(0.35, 60); Do(Cmd.Accept); }
             else if ((pressed & XInput.B) != 0) Do(Cmd.Back);
             else if ((pressed & XInput.Y) != 0) Do(Cmd.Mode);
             else if ((pressed & XInput.X) != 0) Do(Cmd.Options);
@@ -1268,6 +1281,7 @@ namespace GameShelf
                 case UiState.Capture:
                     return;
                 case UiState.Input:
+                    if (SearchCommand(c)) return;
                     if (c == Cmd.Back) { Sfx.Play(Snd.Back); CloseOverlay(); }
                     return;
                 case UiState.Busy:
@@ -1298,6 +1312,15 @@ namespace GameShelf
                 case Cmd.Accept: Play(); break;
                 case Cmd.Mode: ToggleMode(); break;
                 case Cmd.Options: OpenOptions(); break;
+                case Cmd.Back:
+                    if (searchText.Length > 0 || (lib.Filter ?? "All") != "All")
+                    {
+                        searchText = ""; lib.Filter = "All"; Store.Save(lib);
+                        RebuildTiles(Current == null ? null : Current.Id);
+                        Sfx.Play(Snd.Back);
+                        Toast("Showing all games");
+                    }
+                    break;
                 case Cmd.Menu: OpenMainMenu(); break;
             }
         }
@@ -1309,6 +1332,7 @@ namespace GameShelf
         {
             bool wasOpen = overlayOpen;
             overlayOpen = true;
+            StopTrailer();
             overlayDesign.Children.Clear();
             overlayDesign.Children.Add(content);
             overlay.Visibility = Visibility.Visible;
@@ -1359,6 +1383,8 @@ namespace GameShelf
         void CloseOverlay()
         {
             state = UiState.Main;
+            searching = false;
+            Dispatcher.BeginInvoke(new Action(ScheduleTrailer), DispatcherPriority.Background);
             menuItems = null;
             menuRows.Clear();
             overlayOpen = false;
@@ -1554,7 +1580,31 @@ namespace GameShelf
                 if (lib.FetchArtwork) FetchArtworkAsync();
                 OpenSettings(7);
             }).I("").T(lib.FetchArtwork));
-            ShowMenu("Settings", "Changes are saved right away", items, at, () => OpenMainMenu(3), null, "");
+            // ---- version 2
+            Action<string, string, string, bool, Action<bool>> toggle = null;
+            toggle = (label, detail, icon, on, apply) =>
+            {
+                int idx = items.Count;
+                items.Add(new MenuEntry(label, detail, () => { apply(!on); Store.Save(lib); OpenSettings(idx); }).I(icon).T(on));
+            };
+            if (PcBoost.DedicatedGpu != null)
+                toggle("Games use the " + PcBoost.ShortGpu, "Every game runs on your strongest graphics card for more FPS", "\uE7F4", lib.GpuBoost, v =>
+                {
+                    lib.GpuBoost = v;
+                    var games = lib.Games.ToList();
+                    Task.Run(() => v ? PcBoost.ApplyGpu(games) : PcBoost.UndoGpu()).ContinueWith(t =>
+                        Toast(v ? "Your games now use the " + PcBoost.ShortGpu : "Graphics settings put back the way they were"), TaskScheduler.FromCurrentSynchronizationContext());
+                });
+            toggle("Best performance while playing", "Switches Windows to Best performance during games (when plugged in), then back", "\uEC4A", lib.PowerBoost, v => { lib.PowerBoost = v; });
+            toggle("Controller light bar", "The light bar takes the colour of the game you're on", "\uE781", lib.LightbarMatch, v => { lib.LightbarMatch = v; Controller.Instance.SetLightbarEnabled(v); });
+            toggle("Controller rumble", "A small rumble when you select something", "\uE7FC", lib.Rumble, v => { lib.Rumble = v; if (v) Controller.Instance.Pulse(0.45, 90); });
+            toggle("Trailers", "Game trailers play behind the home screen when you rest on a game", "\uE714", lib.Trailers, v => { lib.Trailers = v; if (!v) StopTrailer(); });
+            toggle("Trailer sound", "Plays trailer audio (the music turns down)", "\uE767", lib.TrailerSound, v => { lib.TrailerSound = v; ApplyTrailerVolume(); });
+            toggle("Find new games automatically", "Watches your game folders and stores for new installs", "\uE721", lib.AutoDetect, v => { lib.AutoDetect = v; SetupAutoDetect(); });
+            toggle("Back up saves before uninstalling", "Keeps a copy you can restore if you reinstall the game", "\uE78C", lib.BackupSaves, v => { lib.BackupSaves = v; });
+            int verIdx = items.Count;
+            items.Add(new MenuEntry("Version", "Go back to an older version of GameShelf", () => OpenVersions(verIdx)).I("\uE946").V("Version " + AppVersion.Current));
+            ShowMenu("Settings", "Changes are saved right away", items, at, () => OpenMainMenu(4), null, "");
         }
 
         void OpenShortcutMenu(bool pad)
@@ -1748,7 +1798,7 @@ namespace GameShelf
                     OpenFolders(0);
                 }).I("\uE8B7").V("Remove"));
             }
-            ShowMenu("Game folders", "Steam, Epic and Riot games are found by themselves. Add folders for everything else.", items, at, () => OpenMainMenu(2), null, "\uE8B7");
+            ShowMenu("Game folders", "Steam, Epic and Riot games are found by themselves. Add folders for everything else.", items, at, () => OpenLibrary(2), null, "\uE8B7");
         }
 
         void OpenOptions()
@@ -1802,6 +1852,9 @@ namespace GameShelf
                     CloseOverlay();
                     try { Process.Start("explorer.exe", "\"" + g.InstallDir + "\""); } catch (Exception ex) { Log.Error(ex); }
                 }).I("\uE838"));
+            var backup = SaveBackups.For(g);
+            if (backup != null)
+                items.Add(new MenuEntry("Restore saves", "Backed up " + backup.Created.ToString("MMMM d, yyyy") + "  \u00B7  " + GameInfo.Size(backup.ZipBytes), () => RestoreBackup(backup)).I("\uE777"));
             if (g.Source != "Manual" || (!string.IsNullOrEmpty(g.InstallDir) && Directory.Exists(g.InstallDir)))
                 items.Add(new MenuEntry("Uninstall", "Delete the game and the files it leaves behind" + (g.SizeBytes > 0 ? "  \u00B7  frees about " + GameInfo.Size(g.SizeBytes) : ""), () => StartUninstall(g)).I("\uE74D"));
             items.Add(new MenuEntry(g.Hidden ? "Unhide game" : "Hide game", g.Hidden ? null : "Find it again in Menu \u2192 Hidden games", () =>
@@ -2044,6 +2097,14 @@ namespace GameShelf
                     if (ps4 || (st.Profile != null && st.Profile != "Default")) Ds4.SetMode(ps4);
                     else Ds4.EnsureRunning();
                 });
+                // the strongest graphics card and "Best performance" while the game runs
+                bool gpu = lib.GpuBoost, power = lib.PowerBoost;
+                await Task.Run(() =>
+                {
+                    if (gpu) PcBoost.ApplyGpu(new[] { g });
+                    if (power) PcBoost.BeginGame();
+                });
+                if (PcBoost.HasBattery && !PcBoost.PluggedIn) Toast("You're on battery \u00B7 plug in your laptop for full performance");
 
                 string startError = null;
                 try { Runner.Start(g); }
@@ -2113,7 +2174,7 @@ namespace GameShelf
 
         async Task RevertIfNeeded(bool ps4)
         {
-            if (ps4 && Ds4.Installed) await Task.Run(() => Ds4.SetMode(false));
+            await Task.Run(() => { if (ps4 && Ds4.Installed) Ds4.SetMode(false); PcBoost.EndGame(); });
         }
 
         void FinishRun(string message)
