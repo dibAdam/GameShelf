@@ -17,6 +17,7 @@ namespace GameShelf
 
         static Mixer mixer;
         static float[][] bank;
+        public static long BankBytes() { var b = bank; long n = 0; if (b != null) foreach (var x in b) if (x != null) n += x.Length * 4L; return n; }
         static volatile bool soundsOn = true, musicOn = true, active = true, ducked, suspended, startupWanted;
         static readonly object gate = new object();
 

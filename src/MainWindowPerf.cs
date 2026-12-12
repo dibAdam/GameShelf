@@ -115,7 +115,8 @@ namespace GameShelf
                 if (phase++ == 0) { cpu0 = p.TotalProcessorTime.TotalMilliseconds; t.Interval = TimeSpan.FromSeconds(10); return; }
                 t.Stop();
                 double cpu = p.TotalProcessorTime.TotalMilliseconds - cpu0;
-                File.WriteAllText(snapshotPath, string.Format("idle for 10 s: CPU {0:0} ms ({1:0.00}% of one core, {2:0.000}% of the whole CPU)  memory {3} MB", cpu, cpu / 100, cpu / 100 / Environment.ProcessorCount, p.WorkingSet64 / 1048576));
+                File.WriteAllText(snapshotPath, string.Format("idle for 10 s: CPU {0:0} ms ({1:0.00}% of one core, {2:0.000}% of the whole CPU)  memory {3} MB", cpu, cpu / 100, cpu / 100 / Environment.ProcessorCount, p.WorkingSet64 / 1048576)
+                    + string.Format("\r\nprivate {0} MB  managed heap {1} MB  image cache {2} MB in {3} pictures  sound {4} MB", p.PrivateMemorySize64 / 1048576, GC.GetTotalMemory(true) / 1048576, Img.CacheBytes() / 1048576, Img.CacheCount(), Sfx.BankBytes() / 1048576));
                 Close();
             };
             t.Start();

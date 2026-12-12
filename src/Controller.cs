@@ -172,9 +172,21 @@ namespace GameShelf
         public void SetLightbar(byte r, byte g, byte b)
         {
             if (!lightbarOn) return;
-            var c = new[] { r, g, b };
             if (lastColor != null && lastColor[0] == r && lastColor[1] == g && lastColor[2] == b) return;
-            lastColor = c;
+            lastColor = new[] { r, g, b };
+            Write(r, g, b);
+        }
+
+        // Sends the current colour again. DS4Windows puts its own colour back whenever it (re)connects the
+        // controller or loads a profile, so GameShelf repeats its colour after those moments.
+        public void Reassert()
+        {
+            var c = lastColor;
+            if (lightbarOn && c != null) Write(c[0], c[1], c[2]);
+        }
+
+        void Write(byte r, byte g, byte b)
+        {
             Task.Run(() =>
             {
                 lock (gate)

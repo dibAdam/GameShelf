@@ -47,42 +47,97 @@ namespace GameShelf
         {
             try
             {
-                var src = Img.Load(path, 48);
+                var src = Img.Load(path, 96);
                 if (src == null) return null;
                 var bmp = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
                 int w = bmp.PixelWidth, h = bmp.PixelHeight;
                 var px = new byte[w * h * 4];
                 bmp.CopyPixels(px, w * 4, 0);
-                // weight each hue bucket by how colourful and bright its pixels are
-                var weight = new double[24]; var rs = new double[24]; var gs = new double[24]; var bs = new double[24];
+                // 36 hue groups (10 degrees each); every pixel counts by how vivid it is (chroma squared), so
+                // a big area of strong colour wins over small highlights and over grey or near-black areas
+                const int N = 36;
+                var weight = new double[N]; var rs = new double[N]; var gs = new double[N]; var bs = new double[N];
                 for (int i = 0; i < px.Length; i += 4)
                 {
                     double b = px[i] / 255.0, g = px[i + 1] / 255.0, r = px[i + 2] / 255.0;
                     double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
-                    double sat = max <= 0 ? 0 : (max - min) / max;
-                    if (sat < 0.25 || max < 0.2) continue;
-                    double hue;
-                    if (max == min) hue = 0;
-                    else if (max == r) hue = 60 * (((g - b) / (max - min) + 6) % 6);
-                    else if (max == g) hue = 60 * ((b - r) / (max - min) + 2);
-                    else hue = 60 * ((r - g) / (max - min) + 4);
-                    int k = (int)(hue / 15) % 24;
-                    double wgt = sat * sat * max * max * max;   // bright, vivid colours win over large dark areas
+                    double chroma = max - min;
+                    if (chroma < 0.12 || max < 0.15) continue;
+                    int k = (int)(Hue(r, g, b, max, min) / 10) % N;
+                    double wgt = chroma * chroma;
                     weight[k] += wgt; rs[k] += r * wgt; gs[k] += g * wgt; bs[k] += b * wgt;
                 }
+                // a colour usually spreads over neighbouring groups: score each group with its neighbours
                 int best = -1; double bw = 0;
-                for (int k = 0; k < 24; k++) if (weight[k] > bw) { bw = weight[k]; best = k; }
-                if (best < 0 || bw < 0.5) return null;
-                return Color.FromRgb((byte)(rs[best] / bw * 255), (byte)(gs[best] / bw * 255), (byte)(bs[best] / bw * 255));
+                for (int k = 0; k < N; k++)
+                {
+                    double s = weight[k] + 0.6 * (weight[(k + N - 1) % N] + weight[(k + 1) % N]);
+                    if (s > bw) { bw = s; best = k; }
+                }
+                double total = weight.Sum();
+                if (best < 0 || total < w * h * 0.004) return null;          // a grey / black-and-white cover
+                double W = 0, R = 0, G = 0, B = 0;
+                for (int d = -1; d <= 1; d++) { int k = (best + d + N) % N; W += weight[k]; R += rs[k]; G += gs[k]; B += bs[k]; }
+                return Color.FromRgb((byte)(R / W * 255), (byte)(G / W * 255), (byte)(B / W * 255));
             }
             catch { return null; }
         }
 
-        public static string Hex(Color c) { return "#" + c.R.ToString("x2") + c.G.ToString("x2") + c.B.ToString("x2"); }
+        static double Hue(double r, double g, double b, double max, double min)
+        {
+            if (max == min) return 0;
+            if (max == r) return 60 * (((g - b) / (max - min) + 6) % 6);
+            if (max == g) return 60 * ((b - r) / (max - min) + 2);
+            return 60 * ((r - g) / (max - min) + 4);
+        }
+
+        // What to send to the controller's light bar for a colour. LEDs don't show colours the way a screen
+        // does: screen values are gamma-encoded (mid values look washed out on an LED) and the green LED is far
+        // brighter than the red and blue ones. Dark colours become their bright version; greys become white.
+        public static Color Led(Color c)
+        {
+            var vivid = LedTarget(c);
+            double lr = Linear(vivid.R), lg = Linear(vivid.G) * 0.85, lb = Linear(vivid.B);
+            double m = Math.Max(lr, Math.Max(lg, lb));
+            if (m <= 0) return Color.FromRgb(255, 255, 255);
+            return Color.FromRgb((byte)Math.Round(lr / m * 255), (byte)Math.Round(lg / m * 255), (byte)Math.Round(lb / m * 255));
+        }
+
+        // The colour the light bar should look like: full brightness, a bit more saturated than the cover (an LED
+        // looks paler than a screen), but a muted cover stays soft rather than turning into a loud colour.
+        public static Color LedTarget(Color c)
+        {
+            double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            double sat = max <= 0 ? 0 : (max - min) / max;
+            double s = Math.Min(1.0, sat * 1.6);
+            if (s < 0.3) return Color.FromRgb(255, 255, 255);
+            return SetSat(Shade(c, 1.0, 0, 255), s);
+        }
+
+        static Color SetSat(Color full, double s)
+        {
+            // full is at value 1; mix toward white to reach saturation s
+            double r = full.R / 255.0, g = full.G / 255.0, b = full.B / 255.0;
+            double min = Math.Min(r, Math.Min(g, b));
+            double cur = 1 - min;
+            if (cur <= 0) return full;
+            double k = s / cur;
+            return Color.FromRgb((byte)Math.Round((1 - (1 - r) * k) * 255), (byte)Math.Round((1 - (1 - g) * k) * 255), (byte)Math.Round((1 - (1 - b) * k) * 255));
+        }
+
+        static double Linear(byte v)
+        {
+            double c = v / 255.0;
+            return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+
+        // "2#rrggbb": the 2 marks colours picked by the current method, so older picks are worked out again
+        public static string Hex(Color c) { return "2#" + c.R.ToString("x2") + c.G.ToString("x2") + c.B.ToString("x2"); }
 
         public static Color? Parse(string hex)
         {
-            try { if (!string.IsNullOrEmpty(hex)) return (Color)ColorConverter.ConvertFromString(hex); } catch { }
+            try { if (hex != null && hex.StartsWith("2#")) return (Color)ColorConverter.ConvertFromString(hex.Substring(1)); } catch { }
             return null;
         }
 
@@ -134,7 +189,7 @@ namespace GameShelf
         void LightbarFor(Color c)
         {
             if (!lib.LightbarMatch || snapshotPath != null) return;
-            var full = AccentPicker.Shade(c, 1.0, 0.6, 255);
+            var full = AccentPicker.Led(c);
             Controller.Instance.SetLightbar(full.R, full.G, full.B);
         }
 
@@ -147,10 +202,29 @@ namespace GameShelf
         bool lowBatteryWarned;
 
         // adds the controller's battery to the status pill (checked every 30 s, off the UI thread)
+        string lastStatusBase;
+        DateTime lastReassert;
+
+        // DS4Windows puts its own light bar colour back when it starts, connects the controller or loads a
+        // profile. Send the game's colour again shortly after any of those, and every 20 s while GameShelf is in front.
+        void KeepLightbar(params int[] delays)
+        {
+            if (!lib.LightbarMatch || snapshotPath != null) return;
+            foreach (var ms in delays)
+            {
+                var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+                t.Tick += (s, e) => { t.Stop(); if (IsActive) { lastReassert = DateTime.UtcNow; Controller.Instance.Reassert(); } };
+                t.Start();
+            }
+        }
+
         string lastStatusKey;
 
         void UpdateBatteryStatus(string baseText)
         {
+            if (lastStatusBase != null && baseText != lastStatusBase) KeepLightbar(1500, 4000);
+            lastStatusBase = baseText;
+            if (IsActive && lib.LightbarMatch && (DateTime.UtcNow - lastReassert).TotalSeconds > 20) { lastReassert = DateTime.UtcNow; Controller.Instance.Reassert(); }
             if (DateTime.UtcNow >= nextBattery && snapshotPath == null)
             {
                 nextBattery = DateTime.UtcNow.AddSeconds(30);
@@ -847,6 +921,7 @@ namespace GameShelf
             BuildTrailerLayer();
             if (snapshotPath != null) return;
             SetupAutoDetect();
+            KeepLightbar(2500, 6000, 10000);
             if (lib.AutoDetect)
             {
                 // a quiet look for new or removed games a few seconds after opening, once everything has settled
@@ -870,6 +945,7 @@ namespace GameShelf
             Activated += (s, e) =>
             {
                 ScheduleTrailer();
+                KeepLightbar(400, 3000);
                 if (lib.AutoDetect && (DateTime.UtcNow - lastQuietScan).TotalMinutes > 15) QuietScan();
             };
             Deactivated += (s, e) => StopTrailer();

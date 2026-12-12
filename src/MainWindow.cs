@@ -68,6 +68,9 @@ namespace GameShelf
 
         static readonly List<string> recentBig = new List<string>();
 
+        public static long CacheBytes() { lock (gate) return cache.Values.Sum(b => (long)b.PixelWidth * b.PixelHeight * 4); }
+        public static int CacheCount() { lock (gate) return cache.Count; }
+
         public static BitmapSource Cached(string path, int width)
         {
             if (path == null) return null;
@@ -243,7 +246,9 @@ namespace GameShelf
             var icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.ico");
             if (File.Exists(icoPath)) { try { Icon = BitmapFrame.Create(new Uri(icoPath)); } catch { } }
 
+            Program.T("ctor");
             lib = Store.Load();
+            Program.T("library");
             if (!lib.FoldersInitialized)
             {
                 lib.ScanFolders.AddRange(Scanner.DefaultFolders());
@@ -251,6 +256,7 @@ namespace GameShelf
             }
 
             BuildUI();
+            Program.T("ui");
 
             if (snapshot != null)
             {
@@ -277,11 +283,15 @@ namespace GameShelf
         // ====================================================== startup
         void OnLoaded(object sender, RoutedEventArgs e)
         {
+            Program.T("onloaded");
             RebuildTiles(returnedId);
+            Program.T("tiles");
             StartTimers();
             PreloadFacts();
             WarmUp();
+            Program.T("warm");
             StartV2();
+            Program.T("v2");
             Dispatcher.BeginInvoke(new Action(PrewarmUi), DispatcherPriority.ApplicationIdle);
             if (snapshotPath == null)
             {

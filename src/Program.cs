@@ -15,12 +15,14 @@ namespace GameShelf
         [STAThread]
         public static int Main(string[] args)
         {
+            T("main");
             try { Directory.CreateDirectory(Store.Dir); Directory.CreateDirectory(Store.ArtDir); } catch { }
             AppDomain.CurrentDomain.UnhandledException += (s, e) => { var ex = e.ExceptionObject as Exception; if (ex != null) Log.Error(ex); };
 
             if (args.Contains("--scan-only")) return ScanOnly();
             if (args.Contains("--fetch-info")) return FetchInfoCli();
             if (args.Contains("--ds4-test")) return Ds4Test(args);
+            if (args.Contains("--accent-test")) return AccentTest(args[Array.IndexOf(args, "--accent-test") + 1]);
             if (args.Contains("--boost-test"))
             {
                 var lib = Store.Load(); var sb = new StringBuilder();
@@ -71,13 +73,32 @@ namespace GameShelf
                 if (!created) { ActivateExisting(); return 0; }
             }
 
+            // Multicore JIT: remembers which code opening the window needs and prepares it on spare cores next time
+            try
+            {
+                System.Runtime.ProfileOptimization.SetProfileRoot(Store.Dir);
+                System.Runtime.ProfileOptimization.StartProfile(snapshot == null ? "startup.jitprofile" : "startup-test.jitprofile");
+            }
+            catch { }
             System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
                 typeof(System.Windows.Media.Animation.Timeline),
                 new FrameworkPropertyMetadata { DefaultValue = FrameRate = MaxRefreshRate() });
             var app = new Application();
             app.ShutdownMode = ShutdownMode.OnMainWindowClose;
             app.DispatcherUnhandledException += (s, e) => { Log.Error(e.Exception); e.Handled = true; };
+            T("before window");
             var w = new MainWindow(snapshot, snapMenu, returned);
+            T("window built");
+            w.Loaded += (s0, e0) => T("loaded");
+            if (Environment.GetEnvironmentVariable("GAMESHELF_DIAG") == "startup")
+                w.ContentRendered += (s, e) =>
+                {
+                    var ms = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+                    File.AppendAllText(Path.Combine(Store.Dir, "startup-times.txt"), ms.ToString("0") + " ms to first picture  (" + Marks + ")\r\n");
+                    var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                    t.Tick += (a, b) => { t.Stop(); w.Close(); };
+                    t.Start();
+                };
             app.Run(w);
             return 0;
         }
@@ -306,6 +327,47 @@ namespace GameShelf
                 if (g.Name.IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0) { g.ControllerMode = mode == "PS4" ? "PS4" : "Xbox"; n++; }
             Store.Save(lib);
             return n;
+        }
+
+        static readonly System.Text.StringBuilder marks = new System.Text.StringBuilder();
+        static string Marks { get { return marks.ToString(); } }
+        public static void T(string what)
+        {
+            if (Environment.GetEnvironmentVariable("GAMESHELF_DIAG") != "startup") return;
+            marks.Append(what + " " + (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds.ToString("0") + "  ");
+        }
+
+        // --accent-test <png>: every cover next to the colour picked for it (screen glow and light bar)
+        static int AccentTest(string png)
+        {
+            var lib = Store.Load();
+            var col = new System.Windows.Controls.StackPanel { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 22, 30)) };
+            foreach (var g in lib.Games.Where(x => Util.Exists(x.CoverPath)))
+            {
+                var c = AccentPicker.FromImage(g.CoverPath) ?? System.Windows.Media.Color.FromRgb(128, 128, 128);
+                var led = AccentPicker.Led(c);
+                var row = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(10) };
+                row.Children.Add(new System.Windows.Controls.Image { Source = Img.Load(g.CoverPath, 120), Width = 100, Height = 150, Stretch = System.Windows.Media.Stretch.UniformToFill });
+                Func<System.Windows.Media.Color, string, UIElement> sw = (cc, label) =>
+                {
+                    var b = new System.Windows.Controls.Border { Width = 170, Height = 150, Margin = new Thickness(10, 0, 0, 0), Background = new System.Windows.Media.SolidColorBrush(cc) };
+                    b.Child = new System.Windows.Controls.TextBlock { Text = label, Foreground = System.Windows.Media.Brushes.White, FontSize = 14, Margin = new Thickness(8), TextWrapping = TextWrapping.Wrap };
+                    return b;
+                };
+                row.Children.Add(sw(c, "picked\n" + AccentPicker.Hex(c)));
+                row.Children.Add(sw(AccentPicker.Shade(c, 0.52, 0.45, 255), "screen glow"));
+                row.Children.Add(sw(AccentPicker.LedTarget(c), "light bar should look\nsent: " + led.R + "," + led.G + "," + led.B));
+                row.Children.Add(new System.Windows.Controls.TextBlock { Text = g.Name, Foreground = System.Windows.Media.Brushes.White, FontSize = 16, Margin = new Thickness(14, 0, 0, 0), Width = 260, TextWrapping = TextWrapping.Wrap });
+                col.Children.Add(row);
+            }
+            col.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            col.Arrange(new Rect(col.DesiredSize));
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)col.DesiredSize.Width, (int)col.DesiredSize.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(col);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+            using (var f = File.Create(png)) enc.Save(f);
+            return 0;
         }
 
         // --ds4-test <report> [r g b]: reads the battery and sets the light bar (default: red, green, then back to blue)
