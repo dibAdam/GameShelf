@@ -1,0 +1,5 @@
+# build output and machine-specific staging (DS4Windows binaries, a copy of the library)
+out/
+stage/
+*.txt
+!versions/**/*.txt
