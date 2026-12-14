@@ -26,6 +26,7 @@ GameShelf finds your PC games, shows them on one smooth shelf with artwork, and 
 - Controller battery level in the top bar, with a low-battery warning
 - A short rumble when you select something
 - Open GameShelf from anywhere with a controller button combination or a keyboard shortcut (Settings)
+- If DS4Windows stops itself after a controller error (for example after a Bluetooth reconnect), the background helper starts it again, up to three times
 
 **Home screen**
 - Trailer previews play behind the home screen when you rest on a game (from the Steam store, downloaded once and kept, up to 600 MB)
@@ -39,6 +40,27 @@ GameShelf finds your PC games, shows them on one smooth shelf with artwork, and 
 
 **Versions**
 - Every installed version is kept. Switch back to an earlier one from **Settings → Version** or the Start-menu shortcut **GameShelf - Switch version**. Your library, play time and save backups stay, and Windows settings a newer version changed (graphics card choices, power mode) are put back first
+
+## Version 3 (Rust)
+
+Version 3 is the same GameShelf rewritten in Rust (in `rust/`): the same screens, controls, settings and files, so you can switch between version 2 and version 3 at any time and keep your library, play time, artwork and save backups. It is a single self-contained `GameShelf.exe` (no .NET needed).
+
+Measured on the same PC and library as version 2:
+
+| | Version 2 (C#) | Version 3 (Rust) |
+|---|---|---|
+| Memory, idle on the home screen | about 510 MB | about 190 MB |
+| CPU, idle | about 0.9% of one core | about 1.2% of one core |
+| CPU while a trailer plays | about 10% of one core | about 20% of one core |
+
+Trailers are decoded on the graphics card with Windows Media Foundation. Version 3 also fixes a few things version 2 got wrong: half-downloaded trailers are cleaned up, and the uninstaller also refuses drive roots, the Windows folder and links (junctions).
+
+```powershell
+.\rust\build.ps1   # builds .\out\v3\GameShelf.exe (needs Rust with the MSVC toolchain)
+.\Install-V3.ps1   # saves it as version 3 next to the installed version; add -Use to switch to it now
+```
+
+After `Install-V3.ps1`, pick **Version 3** in **Settings → Versions** (or run the **GameShelf - Switch version** shortcut). Switching back to version 2 works the same way.
 
 ## Requirements
 
@@ -93,6 +115,8 @@ With **Download artwork & game info** turned on (Settings), GameShelf sends game
 | `build.ps1`, `install.ps1` | Build and install |
 | `Switch-GameShelfVersion.ps1` | Switch between installed versions |
 | `perf.ps1` | Smoothness and CPU/GPU measurement |
+| `rust/` | Version 3 (Rust): `app/` is GameShelf.exe, `crates/` hold the library code, one crate per area |
+| `rust/build.ps1`, `Install-V3.ps1` | Build and install version 3 |
 
 ## Testing
 
@@ -101,4 +125,10 @@ With **Download artwork & game info** turned on (Settings), GameShelf sends game
 .\perf.ps1 -Out perf.txt                                      # frame times, CPU and GPU while browsing and idle
 .\perf.ps1 -Out idle.txt -Mode perf-idle                      # CPU and memory while idle
 .\out\GameShelf.exe --accent-test colours.png                 # every cover next to its light bar colour
+```
+
+Version 3 has unit tests for every crate:
+
+```powershell
+cd rust; cargo test --workspace
 ```

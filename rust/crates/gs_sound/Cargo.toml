@@ -1,0 +1,9 @@
+[package]
+name = "gs_sound"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gs_core = { version = "3.0.0", path = "../gs_core" }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_System_Threading", "Win32_Security"] }

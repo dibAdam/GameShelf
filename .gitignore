@@ -3,3 +3,4 @@ out/
 stage/
 *.txt
 !versions/**/*.txt
+tools/*.log
