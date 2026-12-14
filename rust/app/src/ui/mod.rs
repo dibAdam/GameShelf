@@ -10,6 +10,7 @@ pub mod images;
 
 mod actions;
 mod details;
+mod guide;
 mod home;
 mod input;
 mod menus;
@@ -45,6 +46,7 @@ pub enum UiState {
     Busy,
     Input,
     Capture,
+    Guide,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +120,7 @@ pub enum Hit {
     MenuButton,
     CtrlChip,
     EmptyScan,
+    EmptyFolder,
     MenuRow(usize),
     DockTile(usize),
     Key(usize, usize),
@@ -126,6 +129,8 @@ pub enum Hit {
     InputBox,
     DetailsShot(usize),
     DetailsFiles,
+    GuideNext,
+    GuideBack,
 }
 
 pub struct Toast {
@@ -474,6 +479,7 @@ impl App {
             sys::sfx::set_volume(self.lib.sound_volume.clamp(0, 100) as f32 / 100.0);
             sys::sfx::start(!self.lib.sounds_off, !self.lib.music_off, true);
             self.intro();
+            self.guide_first_time();
         }
         if let Some(rid) = self.returned_id.clone() {
             if let Some(g) = self.lib.game(&rid) {
@@ -489,9 +495,16 @@ impl App {
                 "settings" => self.open_settings(0),
                 "capture" => self.start_pad_capture(),
                 "main" => self.open_main_menu(0),
+                "guide" => self.show_guide(),
+                "guide-2" | "guide-3" | "guide-4" => {
+                    self.show_guide();
+                    for _ in 1..m[6..].parse::<usize>().unwrap_or(1) {
+                        self.guide_turn(1);
+                    }
+                }
                 "main-bg" => {
                     self.lib.run_in_background = true;
-                    self.open_main_menu(8);
+                    self.open_main_menu(9);
                 }
                 "details" => self.show_details(true),
                 "uninstall" => {

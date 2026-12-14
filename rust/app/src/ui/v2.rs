@@ -919,6 +919,7 @@ impl App {
             MenuEntry::new("Storage", Some("See what's using space and free some up".into()), |a| a.open_storage(0)).i('\u{EDA2}'),
             MenuEntry::new("Library", Some("Scan for games, add a game, game folders, hidden games".into()), |a| a.open_library(0)).i('\u{E8F1}'),
             MenuEntry::new("Settings", Some("Performance, controller, trailers, sounds, shortcuts and more".into()), |a| a.open_settings(0)).i('\u{E713}'),
+            MenuEntry::new("Help", Some("How GameShelf works: controls, adding games, playing".into()), |a| a.show_guide()).i('\u{E897}'),
         ];
         if sys::ds4::installed() {
             items.push(

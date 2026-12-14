@@ -7,7 +7,7 @@
 use crate::net::{
     self, combine, dir_exists, eq_ignore_case, escape_data_string, file_exists, fold, get_file_name, has_illegal,
 };
-use gs_core::exes::{best_exe, clean_name, skip_dir};
+use gs_core::exes::{best_exe, clean_name, is_game_root, looks_like_game, never_game_dir, skip_dir};
 use gs_core::{empty, log, GameEntry, LibraryData};
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -18,6 +18,8 @@ use std::sync::OnceLock;
 #[derive(Clone, Debug, Default)]
 pub struct ScanResult {
     pub found: Vec<GameEntry>,
+    /// Programs in the game folders that were left out because they aren't games.
+    pub not_games: usize,
 }
 
 /// Steam tools that are never games (redistributables, Proton, Steam Linux Runtime...).
@@ -315,9 +317,24 @@ fn scan_folders(r: &mut ScanResult, folders: &[String], claimed: &[String]) {
         if !dir_exists(root) {
             continue;
         }
-        let Ok(subs) = net::find(root, "*", true) else { continue };
-        let mut any = false;
-        for game_dir in subs {
+        // a game's own folder (D:\Games\Hades) rather than a folder of games (D:\Games)
+        if is_game_root(root) {
+            if !is_claimed(root, claimed) {
+                if let Some(exe) = best_exe(root) {
+                    add_folder_game(r, root, exe);
+                }
+            }
+            continue;
+        }
+        scan_games_in(r, root, claimed, 0);
+    }
+}
+
+/// Adds each game folder inside `dir`. A folder inside it that is itself a folder of games (D:\Games when
+/// D:\ was chosen) is looked into the same way, one level down.
+fn scan_games_in(r: &mut ScanResult, dir: &str, claimed: &[String], level: u32) {
+    let Ok(subs) = net::find(dir, "*", true) else { return };
+    for game_dir in subs {
             let dn = get_file_name(&game_dir);
             if skip_dir().is_match(dn) || is_claimed(&game_dir, claimed) {
                 continue;
@@ -325,26 +342,47 @@ fn scan_folders(r: &mut ScanResult, folders: &[String], claimed: &[String]) {
             if dir_exists(&combine(&game_dir, "steamapps")) {
                 continue;
             }
-            if launcher_dir().is_match(dn) {
+            if launcher_dir().is_match(dn) || never_game_dir(dn) {
                 continue;
             }
             let Some(exe) = best_exe(&game_dir) else { continue };
-            any = true;
-            add_folder_game(r, &game_dir, exe);
-        }
-        if !any && !is_claimed(root, claimed) {
-            if let Some(exe) = best_exe(root) {
-                add_folder_game(r, root, exe);
+            // only games: a folder of ordinary programs (Program Files, Downloads...) adds nothing
+            if !looks_like_game(&game_dir) {
+                r.not_games += 1;
+                continue;
             }
-        }
+            if level == 0 && !is_game_root(&game_dir) && holds_games(&game_dir) {
+                scan_games_in(r, &game_dir, claimed, level + 1);
+                continue;
+            }
+            add_folder_game(r, &game_dir, exe);
     }
 }
 
+/// True when at least two folders right inside `dir` are games' own folders (a game keeps its parts in one
+/// folder, like ELDEN RING\Game; a folder of games has several).
+fn holds_games(dir: &str) -> bool {
+    let Ok(subs) = net::find(dir, "*", true) else { return false };
+    subs.iter().take(300).filter(|d| !skip_dir().is_match(get_file_name(d)) && is_game_root(d)).take(2).count() == 2
+}
+
+/// Folder names that say nothing about the game in them.
+const GENERIC: [&str; 12] = ["game", "games", "bin", "binaries", "x64", "x86", "win64", "win32", "app", "client", "retail", "_retail_"];
+
 fn add_folder_game(r: &mut ScanResult, game_dir: &str, exe: String) {
     let t = game_dir.trim_end_matches('\\');
+    // "ELDEN RING\Game" is called ELDEN RING
+    let mut named = t;
+    if GENERIC.contains(&get_file_name(t).to_lowercase().as_str()) {
+        if let Some(i) = t.rfind('\\') {
+            if get_file_name(&t[..i]).len() > 2 {
+                named = &t[..i];
+            }
+        }
+    }
     r.found.push(GameEntry {
         id: Some(format!("folder:{}", net::lower_invariant(t))),
-        name: Some(clean_name(Some(get_file_name(t)))),
+        name: Some(clean_name(Some(get_file_name(named)))),
         source: Some("PC".into()),
         launch_target: Some(exe),
         install_dir: Some(game_dir.into()),
@@ -537,6 +575,27 @@ mod t {
         };
         mk("Hades II [GOG]\\Hades2.exe", 5 << 20);
         mk("Hades II [GOG]\\unins000.exe", 1 << 20);
+        mk("Hades II [GOG]\\goggame-1234.info", 10);
+        mk("Unreal Game\\Unreal Game.exe", 300 << 10);
+        mk("Unreal Game\\UG\\Binaries\\Win64\\UG-Win64-Shipping.exe", 9 << 20);
+        mk("Unreal Game\\UG\\Content\\Paks\\UG-Windows.pak", 10);
+        mk("Unity Game\\Unity Game.exe", 700 << 10);
+        mk("Unity Game\\UnityPlayer.dll", 10);
+        // ordinary programs: not games
+        mk("Notepad++\\notepad++.exe", 3 << 20);
+        mk("Chat App\\Chat App.exe", 90 << 20);
+        mk("Chat App\\resources.pak", 10);
+        mk("Chat App\\locales\\en-US.pak", 10);
+        mk("NVIDIA Corporation\\PhysX\\PhysXLoader.dll", 10);
+        mk("NVIDIA Corporation\\PhysX\\tool.exe", 1 << 20);
+        // a folder of games inside the chosen folder (D:\Games when D:\ was chosen) is looked into
+        mk("More Games\\Game A\\GameA.exe", 2 << 20);
+        mk("More Games\\Game A\\UnityPlayer.dll", 10);
+        mk("More Games\\Game B\\Bin\\GameB.exe", 2 << 20);
+        mk("More Games\\Game B\\data.rpf", 10);
+        // but a game with its parts in one folder is one game
+        mk("Souls\\Game\\souls.exe", 9 << 20);
+        mk("Souls\\Game\\Data0.bdt", 10);
         mk("Claimed\\Game.exe", 1 << 20);
         mk("Steam\\steam.exe", 1 << 20);
         mk("_Redist\\x.exe", 1 << 20);
@@ -546,8 +605,11 @@ mod t {
         let mut r = ScanResult::default();
         let claimed = vec![format!("{root}\\CLAIMED\\")];
         scan_folders(&mut r, &[root.clone(), root.to_uppercase(), "  ".into()], &claimed);
-        assert_eq!(r.found.len(), 1, "{:?}", r.found);
-        let g = &r.found[0];
+        let mut names: Vec<&str> = r.found.iter().map(|g| g.name.as_deref().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["Game A", "Game B", "Hades II", "Souls", "Unity Game", "Unreal Game"], "{:?}", r.found);
+        assert_eq!(r.not_games, 2);
+        let g = r.found.iter().find(|g| g.name.as_deref() == Some("Hades II")).unwrap();
         assert_eq!(g.id.as_deref(), Some(format!("folder:{}\\hades ii [gog]", root.to_lowercase()).as_str()));
         assert_eq!(g.name.as_deref(), Some("Hades II"));
         assert_eq!(g.source.as_deref(), Some("PC"));
@@ -560,6 +622,11 @@ mod t {
         scan_folders(&mut r, std::slice::from_ref(&solo), &[]);
         assert_eq!(r.found.len(), 1);
         assert_eq!(r.found[0].install_dir.as_deref(), Some(solo.as_str()));
+        let souls = format!("{root}\\Souls");
+        let mut r = ScanResult::default();
+        scan_folders(&mut r, std::slice::from_ref(&souls), &[]);
+        assert_eq!(r.found.len(), 1);
+        assert_eq!(r.found[0].name.as_deref(), Some("Souls"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -614,7 +681,7 @@ mod t {
         f2.steam_app_id = Some("88".into());
         let f3 = game("epic:new", "Epic");
         let dup = game("epic:NEW", "Epic");
-        let r = ScanResult { found: vec![f1, f2, f3, dup] };
+        let r = ScanResult { found: vec![f1, f2, f3, dup], ..Default::default() };
         let (added, removed) = merge(&mut lib, r);
         assert_eq!((added, removed), (1, 2));
 

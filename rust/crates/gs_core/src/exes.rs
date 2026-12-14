@@ -194,6 +194,116 @@ pub fn clean_name(s: Option<&str>) -> String {
     WS.get_or_init(|| Regex::new(r"\s+").unwrap()).replace_all(&s, " ").trim().to_string()
 }
 
+// ---------------------------------------------------------------------------------------------- is it a game?
+
+/// Files that only games ship: engines (Unity, Unreal, Godot, GameMaker, RPG Maker, Ren'Py, FNA/XNA...), store
+/// and DRM libraries (Steam, GOG, Epic, Ubisoft, their emulators), game middleware (Bink, FMOD, Wwise, PhysX,
+/// DLSS, AMD AGS) and the archive formats of the big studios.
+fn game_file(name: &str, parent: &str) -> bool {
+    const EXACT: [&str; 33] = [
+        "unityplayer.dll", "gameassembly.dll", "globalgamemanagers", "data.unity3d", "steam_api.dll", "steam_api64.dll",
+        "steam_appid.txt", "steam_emu.ini", "steam_interfaces.txt", "codex.ini", "cpy.ini", "rune.ini", "onlinefix.ini",
+        "smartsteamemu.ini", "ali213.ini", "3dmgame.ini", "cream_api.ini", "coldclientloader.ini", "galaxy.dll",
+        "galaxy64.dll", "aksoundengine.dll", "libxess.dll", "sl.interposer.dll", "fna.dll",
+        "monogame.framework.dll", "microsoft.xna.framework.dll", "love.dll", "data.win", "rpg_core.js", "rmmz_core.js",
+        "gameinfo.txt", "re_chunk_000.pak", "dxvk.conf",
+    ];
+    const PREFIX: [&str; 12] =
+        ["goggame-", "rgss", "gfsdk_", "physx", "fmod", "bink", "nvngx_", "amd_ags_", "eossdk-", "uplay_r", "upc_r", "ffx_fsr"];
+    const SUFFIX: [&str; 5] = ["-shipping.exe", "-windows.pak", "-windowsnoeditor.pak", "-windowsclient.pak", ".rgss3a"];
+    const EXT: [&str; 29] = [
+        "ucas", "utoc", "rpf", "bdt", "bhd", "forge", "psarc", "tiger", "vpk", "cpk", "ba2", "bsa", "esm", "rpa", "rpyc",
+        "xp3", "upk", "assets", "ress", "wem", "bnk", "fsb", "bank", "pck", "big", "cas", "wad", "pk3", "gpk",
+    ];
+    if EXACT.contains(&name) || PREFIX.iter().any(|p| name.starts_with(p)) || SUFFIX.iter().any(|s| name.ends_with(s)) {
+        return true;
+    }
+    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    EXT.contains(&ext) || (ext == "pak" && parent == "paks")
+}
+
+/// Folders that only games have (anti-cheat, store and engine folders).
+fn game_dir(name: &str) -> bool {
+    matches!(
+        name,
+        "easyanticheat" | "easyanticheat_eos" | "battleye" | "steam_settings" | ".egstore" | "renpy" | "_commonredist"
+            | "commonredist" | "__installer" | "paks"
+    )
+}
+
+/// Program folders that hold no games of their own, or hold other programs' folders (launchers, drivers,
+/// Windows parts): never a game, whatever is inside.
+pub fn never_game_dir(name: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)^(riot games|riot client|steam|epic games|steamlibrary|xboxgames|windowsapps|gog galaxy|ubisoft|",
+            r"ubisoft game launcher|electronic arts|ea desktop|ea app|origin|battle\.net|rockstar games|amazon games|",
+            r"playnite|heroic|nvidia corporation|nvidia|amd|ati technologies|intel|realtek|common files|microsoft.*|",
+            r"windows.*|internet explorer|modifiablewindowsapps|ds4windows|vigem|reference assemblies|dotnet|",
+            r"packages|msbuild|unity|unity hub|epic online services|programdata|appdata|users|perflogs|\$.*|",
+            r"system volume information|recovery|onedrive.*|msocache|config\.msi|windows\.old|drivers|boot)$"
+        ))
+        .unwrap()
+    })
+    .is_match(name)
+}
+
+/// True when a folder holds a game rather than an ordinary program: something only games ship is found
+/// within 4 folders (at most about 6000 files and folders are looked at).
+pub fn looks_like_game(dir: &str) -> bool {
+    let mut budget = 6000i32;
+    sig_walk(Path::new(dir), "", 0, &mut budget)
+}
+
+/// True when `dir` itself is a game's folder (and not a folder of games): a game-only file or folder sits
+/// right in it, or it has an Unreal/Unity-style layout (Engine, Binaries, Content, <name>_Data).
+pub fn is_game_root(dir: &str) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_dir() {
+            if game_dir(&name) || matches!(name.as_str(), "engine" | "binaries" | "content") || name.ends_with("_data") {
+                return true;
+            }
+        } else if game_file(&name, "") {
+            return true;
+        }
+    }
+    false
+}
+
+fn sig_walk(dir: &Path, dir_name: &str, depth: i32, budget: &mut i32) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    let mut subs = Vec::new();
+    for e in rd.flatten() {
+        *budget -= 1;
+        if *budget <= 0 {
+            return false;
+        }
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_dir() {
+            if game_dir(&name) {
+                return true;
+            }
+            subs.push((e.path(), name));
+        } else if game_file(&name, dir_name) {
+            return true;
+        }
+    }
+    if depth >= 4 {
+        return false;
+    }
+    for (p, name) in subs {
+        if matches!(is_reparse_point(&p), Ok(false)) && sig_walk(&p, &name, depth + 1, budget) {
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod t {
     use super::*;

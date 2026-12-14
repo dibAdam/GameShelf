@@ -288,17 +288,26 @@ impl App {
         );
     }
 
+    /// Asks for a folder of games and adds it to the game folders. False when none was chosen (or it was
+    /// already there).
+    pub fn add_scan_folder(&mut self) -> bool {
+        match sys::dialogs::pick_folder("Choose a folder that contains your games") {
+            Some(f) if !self.lib.scan_folders.iter().any(|x| x.eq_ignore_ascii_case(&f)) => {
+                self.lib.scan_folders.push(f);
+                self.save();
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn open_folders(&mut self, at: i64) {
         let mut items = vec![MenuEntry::new("Add a folder", Some("A folder that holds game folders, like D:\\Games".into()), |a| {
-            let f = sys::dialogs::pick_folder("Choose a folder that contains your games");
-            match f {
-                Some(f) if !a.lib.scan_folders.iter().any(|x| x.eq_ignore_ascii_case(&f)) => {
-                    a.lib.scan_folders.push(f);
-                    a.save();
-                    a.close_overlay();
-                    a.scan();
-                }
-                _ => a.open_folders(0),
+            if a.add_scan_folder() {
+                a.close_overlay();
+                a.scan();
+            } else {
+                a.open_folders(0);
             }
         })
         .i('\u{E8F4}')];
@@ -597,13 +606,22 @@ impl App {
             |a, res| {
                 a.scanning = false;
                 let keep = a.cur_id();
+                let apps = res.not_games;
                 let (added, removed) = sys::scanner::merge(&mut a.lib, res);
                 a.save();
                 a.rebuild_tiles(keep.as_deref());
+                let plural = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+                let skipped = if apps > 0 { format!("  \u{00B7}  skipped {} that aren't games", plural(apps, "program", "programs")) } else { String::new() };
                 if added > 0 {
-                    a.toast(format!("Found {added} new game{}", if added == 1 { "" } else { "s" }));
+                    a.toast(format!("Found {}{skipped}", plural(added, "new game", "new games")));
                 } else if removed > 0 {
-                    a.toast(format!("Removed {removed} uninstalled game{}", if removed == 1 { "" } else { "s" }));
+                    if apps > 0 {
+                        a.toast(format!("Removed {} from your library: not games, or no longer installed", plural(removed, "item", "items")));
+                    } else {
+                        a.toast(format!("Removed {} that {} no longer there", plural(removed, "game", "games"), if removed == 1 { "is" } else { "are" }));
+                    }
+                } else if apps > 0 {
+                    a.toast(format!("No new games{skipped}"));
                 } else {
                     a.toast("Your library is up to date");
                 }

@@ -265,6 +265,11 @@ impl App {
                 }
             }
             Hit::EmptyScan => self.scan(),
+            Hit::EmptyFolder => {
+                if self.add_scan_folder() {
+                    self.scan();
+                }
+            }
             Hit::MenuRow(i) | Hit::DockTile(i) => {
                 if self.state != UiState::Menu {
                     return;
@@ -277,6 +282,8 @@ impl App {
             Hit::BusyStop => self.cancel_wait.store(true, Ordering::SeqCst),
             Hit::DetailsShot(i) => self.details_click_shot(i),
             Hit::DetailsFiles => self.details_click_files(),
+            Hit::GuideNext => self.guide_turn(1),
+            Hit::GuideBack => self.guide_command(Cmd::Back),
         }
     }
 
@@ -367,6 +374,10 @@ impl App {
             }
             UiState::Menu => {
                 self.menu_command(c);
+                return;
+            }
+            UiState::Guide => {
+                self.guide_command(c);
                 return;
             }
             UiState::Main => {}

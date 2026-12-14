@@ -20,7 +20,8 @@ Raise the number in the `VERSION` file (for example `3.1.0` → `3.1.1`) and pus
 ## Features
 
 **Library**
-- Finds Steam, Epic Games and Riot games, plus any folders you add (Library → Game folders)
+- Finds Steam, Epic Games and Riot games, plus the games in any folders you add (Library → Game folders). Only games are added: it looks for what games ship (Unreal, Unity and other engines, Steam/GOG/Epic files, game archives), so other programs in the folder are left out. Anything it misses can be added with Library → Add a game
+- A short guide opens the first time GameShelf starts (controls, adding games, playing) and stays in Menu → Help
 - New installs show up by themselves; removed games disappear (games on a disconnected drive are kept)
 - Cover art, background art, logos and game info (genres, developer, year) from the Steam store
 - Search with an on-screen keyboard, or just start typing on the home screen

@@ -205,6 +205,9 @@ pub struct LibraryData {
     pub fetch_artwork: bool,
     #[serde(default)]
     pub folders_initialized: bool,
+    /// the "How GameShelf works" guide was shown (it opens by itself until then)
+    #[serde(default)]
+    pub guide_seen: bool,
 
     // Settings
     /// "Off", "Open" (open GameShelf), "Hidden" (background only)
@@ -292,6 +295,7 @@ impl Default for LibraryData {
             scan_folders: Vec::new(),
             fetch_artwork: true,
             folders_initialized: false,
+            guide_seen: false,
             startup_mode: Some("Off".into()),
             run_in_background: false,
             pad_shortcut: 0,

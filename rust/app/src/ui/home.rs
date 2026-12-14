@@ -563,17 +563,27 @@ impl App {
         let top = cy - 150.0;
         gfx::icon(p, dz, 960.0, top + 48.0, IC_CONTROLLER, 72.0, dim(0.5));
         gfx::text(p, dz, 960.0, top + 96.0 + 24.0 - 10.0, "No games yet", &T::new(46.0).w(W::Semi), HAlign::Center);
-        gfx::text(p, dz, 960.0, top + 190.0, "Scan your PC, or add a game folder from the menu.", &T::new(24.0).c(dim(0.6)), HAlign::Center);
-        let t = T::new(23.0).w(W::Semi).c(gfx::DARK_TEXT);
-        let w = gfx::measure(p, dz, "Scan for games", &t).x + 76.0;
+        gfx::text(p, dz, 960.0, top + 190.0, "Steam, Epic and Riot games are found by themselves. For other games, add the folder they're in.", &T::new(24.0).c(dim(0.6)), HAlign::Center);
+        let t = T::new(23.0).w(W::Semi);
+        let (a, b) = ("Add a game folder", "Scan again");
+        let aw = gfx::measure(p, dz, a, &t).x + 76.0;
+        let bw = gfx::measure(p, dz, b, &t).x + 76.0;
+        let x0 = 960.0 - (aw + 16.0 + bw) / 2.0;
+        let mut ap = p.clone();
+        if self.hover == Some(Hit::EmptyFolder) {
+            ap.multiply_opacity(0.86);
+        }
+        let ra = gfx::boxd(&ap, dz, x0, top + 262.0, aw, 66.0, 33.0, Color32::WHITE, None);
+        gfx::text_vc(&ap, dz, x0 + aw / 2.0, top + 295.0, a, &t.clone().c(gfx::DARK_TEXT), HAlign::Center);
         let mut bp = p.clone();
         if self.hover == Some(Hit::EmptyScan) {
             bp.multiply_opacity(0.86);
         }
-        let r = gfx::boxd(&bp, dz, 960.0 - w / 2.0, top + 262.0, w, 66.0, 33.0, Color32::WHITE, None);
-        gfx::text_vc(&bp, dz, 960.0, top + 295.0, "Scan for games", &t, HAlign::Center);
+        let rb = gfx::boxd(&bp, dz, x0 + aw + 16.0, top + 262.0, bw, 66.0, 33.0, dim(0.15), None);
+        gfx::text_vc(&bp, dz, x0 + aw + 16.0 + bw / 2.0, top + 295.0, b, &t, HAlign::Center);
         if self.state == super::UiState::Main {
-            self.hits.push((r, Hit::EmptyScan));
+            self.hits.push((ra, Hit::EmptyFolder));
+            self.hits.push((rb, Hit::EmptyScan));
         }
     }
 

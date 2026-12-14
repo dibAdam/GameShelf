@@ -15,6 +15,7 @@ pub enum OvBody {
     Busy(BusyView),
     Capture,
     Search,
+    Guide(super::guide::GuideView),
 }
 
 pub struct MenuView {
@@ -472,6 +473,7 @@ impl App {
             OvBody::Busy(b) => self.paint_busy(&op, &dz, b, live),
             OvBody::Capture => self.paint_capture(&op, &dz, live),
             OvBody::Search => self.paint_search(&op, &dz, live),
+            OvBody::Guide(g) => self.paint_guide(&op, &dz, g, live),
         }
     }
 
@@ -840,7 +842,7 @@ impl App {
         v
     }
 
-    fn card(&self, p: &Painter, dz: &gfx::Dz, w: f32, h: f32) -> (f32, f32) {
+    pub(super) fn card(&self, p: &Painter, dz: &gfx::Dz, w: f32, h: f32) -> (f32, f32) {
         let x = (1920.0 - w) / 2.0;
         let y = (1080.0 - h) / 2.0;
         gfx::boxd(p, dz, x, y, w, h, 28.0, rgba(24, 26, 33, 250), Some((1.0, dim(0.09))));
