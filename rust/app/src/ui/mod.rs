@@ -16,6 +16,7 @@ mod menus;
 mod pad;
 mod uninstall;
 mod v2;
+mod video;
 
 use anim::{Ease, Tween};
 use egui::{Pos2, Rect};
@@ -233,8 +234,8 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, snapshot: Option<String>, snap_menu: Option<String>, returned_id: Option<String>) -> App {
-        let ctx = cc.egui_ctx.clone();
+    pub fn new(ctx: &egui::Context, waker: crate::shell::Waker, snapshot: Option<String>, snap_menu: Option<String>, returned_id: Option<String>) -> App {
+        let ctx = ctx.clone();
         gfx::install_fonts(&ctx);
         ctx.options_mut(|o| {
             o.zoom_with_keyboard = false;
@@ -289,7 +290,7 @@ impl App {
             details: details::DetailsState::new(),
             search: v2::SearchState::default(),
             status: v2::StatusState::new(),
-            trailer: v2::TrailerState::default(),
+            trailer: v2::TrailerState { waker: Some(waker), ..Default::default() },
             auto: v2::AutoDetect::default(),
             capture: None,
             pad: pad::Pad::start(&ctx),
@@ -564,8 +565,8 @@ impl App {
 
     // ------------------------------------------------------------------------------------------ the frame
 
-    /// Everything that isn't drawing: runs every pass, and also while the window is minimized (eframe then
-    /// calls only `logic`), so finished background work, timers and the controller keep going like in version 2.
+    /// Everything that isn't drawing: runs every pass, and also while the window is minimized (the window loop
+    /// then calls only `logic`), so finished background work, timers and the controller keep going like in version 2.
     fn tick(&mut self) {
         let ctx = self.ctx.clone();
         let now = Instant::now();
@@ -756,21 +757,16 @@ fn save_png(path: &str, img: &egui::ColorImage) {
     }
 }
 
-/// The eframe adapter.
+/// What the window loop (`crate::shell`) runs.
 pub struct Shell {
     pub app: App,
 }
 
-impl eframe::App for Shell {
+impl crate::shell::Content for Shell {
     /// Runs every pass, and alone while the window is minimized.
-    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if sys::window::get() == 0 {
-            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(h) = frame.window_handle() {
-                if let RawWindowHandle::Win32(w) = h.as_raw() {
-                    sys::window::set(w.hwnd.get());
-                }
-            }
+    fn logic(&mut self, ctx: &egui::Context, hwnd: isize) {
+        if sys::window::get() == 0 && hwnd != 0 {
+            sys::window::set(hwnd);
         }
         if ctx.input(|i| i.viewport().close_requested()) {
             self.app.on_close();
@@ -778,14 +774,24 @@ impl eframe::App for Shell {
         self.app.tick();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, gfx: &mut crate::shell::Gfx<'_>) {
         if self.app.trailer.vtex.is_none() && self.app.trailer.player.is_some() {
-            self.app.trailer.vtex = v2::VideoTex::new(frame);
+            self.app.trailer.vtex = video::VideoTex::new(gfx);
         }
         self.app.frame(ui);
+        // a picture the pass took goes on screen before the pass is painted
+        self.app.show_incoming();
     }
 
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+    fn video_due(&self, now: Instant) -> Option<Instant> {
+        self.app.video_due(now)
+    }
+
+    fn video_step(&mut self, _gfx: &mut crate::shell::Gfx<'_>) -> crate::shell::VideoStep {
+        self.app.video_step()
+    }
+
+    fn clear_color(&self) -> [f32; 4] {
         let b = gfx::BASE;
         [b[0] as f32 / 255.0, b[1] as f32 / 255.0, b[2] as f32 / 255.0, 1.0]
     }

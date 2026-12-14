@@ -237,7 +237,7 @@ pub mod backups {
 
 pub mod trailers {
     pub use gs_trailers::trailers::{cache_bytes, clear, get};
-    pub use gs_trailers::Player;
+    pub use gs_trailers::{Frame, Player};
 }
 
 /// The GameShelf window itself, once it exists.

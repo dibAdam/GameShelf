@@ -183,7 +183,12 @@ struct Shared {
     shown: AtomicU64,
     dropped: AtomicU64,
     loops: AtomicU64,
+    /// called when a picture is queued while none was waiting (the window loop sleeps until then)
+    waker: Mutex<Option<Waker>>,
 }
+
+/// Something to call when a new picture is ready.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -254,6 +259,7 @@ impl Player {
             shown: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
             loops: AtomicU64::new(0),
+            waker: Mutex::new(None),
         });
         let (s, v) = (sh.clone(), video.to_string());
         let hw = opt.hardware;
@@ -322,6 +328,12 @@ impl Player {
         let now = if sh.unpaced { i64::MAX } else { sh.now() };
         // the clock counts in 100 ns units
         Some(std::time::Duration::from_nanos(t.saturating_sub(now).max(0) as u64 * 100))
+    }
+
+    /// Calls `w` (from the decoding thread) whenever a picture is queued while none was waiting, so a caller
+    /// can sleep until `next_due_in` instead of polling.
+    pub fn set_waker(&mut self, w: Waker) {
+        *lock(&self.sh.waker) = Some(w);
     }
 
     /// Gives a picture's memory back so the next one doesn't need a new allocation (optional).
@@ -700,7 +712,18 @@ unsafe fn play_video(sh: &Shared, path: &str, hw: bool) -> Result<(), String> {
         let frame = copy_frame(&sample, &fmt, readback.as_mut(), buf)?;
         drop(sample);
         let first = !sh.first.load(Ordering::Acquire);
-        lock(&sh.q).frames.push_back(Queued { t, frame });
+        let was_empty = {
+            let mut q = lock(&sh.q);
+            let e = q.frames.is_empty();
+            q.frames.push_back(Queued { t, frame });
+            e
+        };
+        if was_empty {
+            let w = lock(&sh.waker).clone();
+            if let Some(w) = w {
+                w();
+            }
+        }
         if first {
             let mut c = lock(&sh.clock);
             if !c.audio {

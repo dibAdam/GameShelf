@@ -5,5 +5,5 @@ mod mp4;
 pub mod player;
 pub mod trailers;
 
-pub use player::{live_threads, Frame, Options, Player, Stats};
+pub use player::{live_threads, Frame, Options, Player, Stats, Waker};
 pub use trailers::TrailerFiles;

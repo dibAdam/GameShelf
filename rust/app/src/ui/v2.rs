@@ -15,66 +15,6 @@ use std::time::{Duration, Instant};
 
 pub const CURRENT_VERSION: i32 = 3;
 
-/// One GL texture that trailer pictures are copied straight into, so a picture goes from the decoder to the
-/// graphics card in one copy (not through an egui image and its texture manager first). It is made once and
-/// shrunk to a single pixel while no trailer plays.
-pub struct VideoTex {
-    gl: std::sync::Arc<eframe::glow::Context>,
-    tex: eframe::glow::Texture,
-    pub id: egui::TextureId,
-    size: [u32; 2],
-}
-
-impl VideoTex {
-    pub fn new(frame: &mut eframe::Frame) -> Option<VideoTex> {
-        use eframe::glow::{self, HasContext};
-        let gl = frame.gl()?.clone();
-        // SAFETY: the window's GL context is current while eframe runs the UI; the texture is only used by it.
-        let tex = unsafe { gl.create_texture() }.ok()?;
-        // SAFETY: as above; the texture was just made.
-        unsafe {
-            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            // the same settings egui uses for TextureOptions::LINEAR
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-        }
-        let id = frame.register_native_glow_texture(tex);
-        let mut v = VideoTex { gl, tex, id, size: [0, 0] };
-        v.release();
-        Some(v)
-    }
-
-    /// Copies one picture (straight RGBA, `w * h * 4` bytes) into the texture.
-    pub fn upload(&mut self, w: u32, h: u32, rgba: &[u8]) {
-        use eframe::glow::{self, HasContext};
-        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
-            return;
-        }
-        let data = glow::PixelUnpackData::Slice(Some(&rgba[..(w * h * 4) as usize]));
-        // SAFETY: the GL context is current during the UI pass; `data` holds exactly w*h RGBA texels.
-        unsafe {
-            self.gl.bind_texture(glow::TEXTURE_2D, Some(self.tex));
-            self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            if self.size == [w, h] {
-                self.gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, w as i32, h as i32, glow::RGBA, glow::UNSIGNED_BYTE, data);
-            } else {
-                // egui's own textures are plain RGBA8 too (not sRGB), so colours come out the same
-                self.gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w as i32, h as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE, data);
-                self.size = [w, h];
-            }
-        }
-    }
-
-    /// Frees the picture's memory (keeps a single black pixel).
-    pub fn release(&mut self) {
-        if self.size != [1, 1] {
-            self.upload(1, 1, &[0, 0, 0, 255]);
-        }
-    }
-}
-
 // ================================================================ state
 
 #[derive(Default)]
@@ -121,13 +61,19 @@ pub struct TrailerState {
     pub playing: bool,
     pub player: Option<sys::trailers::Player>,
     /// where pictures go (made on the first frame, kept for the session)
-    pub vtex: Option<VideoTex>,
+    pub vtex: Option<super::video::VideoTex>,
+    /// a picture the pass took, put on screen after the pass (`App::show_incoming`)
+    pub incoming: Option<sys::trailers::Frame>,
     /// the texture holds a picture of the current trailer
     pub has_frame: bool,
     pub size: egui::Vec2,
     pub op: Option<Tween>,
     pub shown: bool,
     pub has_audio: bool,
+    /// wakes the window loop when a picture is decoded while none was waiting
+    /// the pass (`App::frames`) that last drew the trailer
+    pub drawn_in: u64,
+    pub waker: Option<crate::shell::Waker>,
 }
 
 #[derive(Default)]
@@ -410,7 +356,10 @@ impl App {
                 let audio = if sound { tr.audio.clone() } else { None };
                 let vol = a.trailer_volume();
                 match sys::trailers::Player::open(&tr.video, audio.as_deref(), vol) {
-                    Ok(p) => {
+                    Ok(mut p) => {
+                        if let Some(w) = a.trailer.waker.clone() {
+                            p.set_waker(std::sync::Arc::new(move || w.video()));
+                        }
                         a.trailer.player = Some(p);
                         a.trailer.playing = true;
                         a.trailer.shown = false;
@@ -456,17 +405,72 @@ impl App {
         }
     }
 
+    /// When the playing trailer's next picture is due (the window loop sleeps until then).
+    pub fn video_due(&self, now: Instant) -> Option<Instant> {
+        let pl = self.trailer.player.as_ref()?;
+        self.trailer.vtex.as_ref()?;
+        if pl.failed().is_some() {
+            return Some(now); // a full pass stops it
+        }
+        pl.next_due_in().map(|d| now + d)
+    }
+
+    /// Shows the trailer's next picture without a full pass when only the picture changed: the egui texture
+    /// that the last pass's triangles already draw now shows it.
+    pub fn video_step(&mut self) -> crate::shell::VideoStep {
+        use crate::shell::VideoStep;
+        let Some(pl) = &mut self.trailer.player else { return VideoStep::Nothing };
+        if self.trailer.drawn_in != self.frames {
+            // the screen on show doesn't draw the trailer: keep the player's queue moving, draw nothing
+            if let Some(f) = pl.take_frame() {
+                pl.recycle(f);
+            }
+            return VideoStep::Nothing;
+        }
+        if pl.failed().is_some() || !self.trailer.has_frame || !self.trailer.shown {
+            // the first picture starts the fade-in, an error stops the trailer: both are the pass's work
+            return VideoStep::NeedsPass;
+        }
+        let Some(f) = pl.take_frame() else { return VideoStep::Nothing };
+        let size = egui::vec2(f.width as f32, f.height as f32);
+        match &mut self.trailer.vtex {
+            Some(v) => v.show(f, pl),
+            None => pl.recycle(f),
+        }
+        if size != self.trailer.size {
+            // the picture's place on screen depends on its size
+            self.trailer.size = size;
+            return VideoStep::NeedsPass;
+        }
+        VideoStep::NewFrame
+    }
+
+    /// Puts the picture the last pass took on screen (after the pass, before it is painted).
+    pub fn show_incoming(&mut self) {
+        let Some(f) = self.trailer.incoming.take() else { return };
+        if let (Some(v), Some(pl)) = (&mut self.trailer.vtex, &self.trailer.player) {
+            v.show(f, pl);
+        }
+    }
+
+    /// The trailer is over: its player and pictures go.
+    fn drop_trailer_pictures(&mut self) {
+        self.trailer.player = None;
+        self.trailer.incoming = None;
+        self.trailer.has_frame = false;
+        if let Some(v) = &mut self.trailer.vtex {
+            v.release();
+        }
+    }
+
     pub fn paint_trailer(&mut self, p: &Painter, hero: Rect) {
+        self.trailer.drawn_in = self.frames;
         // a stopped trailer fades out, then its player goes away
         if !self.trailer.playing {
             let gone = self.trailer.op.as_ref().is_none_or(|t| !t.active() && t.get() <= 0.001);
             if gone {
                 if self.trailer.player.is_some() || self.trailer.has_frame {
-                    self.trailer.player = None;
-                    self.trailer.has_frame = false;
-                    if let Some(v) = &mut self.trailer.vtex {
-                        v.release();
-                    }
+                    self.drop_trailer_pictures();
                     self.trailer.op = None;
                 }
                 return;
@@ -476,18 +480,20 @@ impl App {
             // the player has logged why; stop like version 2 does on MediaFailed
             if pl.failed().is_some() {
                 self.stop_trailer();
-                self.trailer.player = None;
+                self.drop_trailer_pictures();
                 self.trailer.op = None;
                 return;
             }
             if let Some(f) = pl.take_frame() {
-                // straight into the texture (pictures are opaque, so straight and premultiplied are the same)
-                if let Some(v) = &mut self.trailer.vtex {
-                    v.upload(f.width, f.height, &f.rgba);
+                // shown right after this pass (`show_incoming`); pictures are opaque, so straight and
+                // premultiplied alpha are the same
+                if self.trailer.vtex.is_some() {
                     self.trailer.has_frame = true;
                 }
                 self.trailer.size = egui::vec2(f.width as f32, f.height as f32);
-                pl.recycle(f);
+                if let Some(old) = self.trailer.incoming.replace(f) {
+                    pl.recycle(old);
+                }
                 if !self.trailer.shown && self.trailer.playing {
                     self.trailer.shown = true;
                     if let Some(op) = &mut self.trailer.op {
@@ -495,10 +501,7 @@ impl App {
                     }
                 }
             }
-            // a video is playing: draw again when its next picture is due (not on every screen refresh, so a
-            // 30 fps trailer costs 30 redraws a second, not 60)
-            let wait = pl.next_due_in().map(|d| d.clamp(Duration::from_millis(1), Duration::from_millis(50))).unwrap_or(Duration::from_millis(8));
-            self.ctx.request_repaint_after(wait);
+            // the next pictures are shown by the window loop through `video_step`, without a full pass
         }
         let op = self.trailer.op.as_ref().map(|t| t.get()).unwrap_or(0.0);
         if let (Some(v), true) = (&self.trailer.vtex, self.trailer.has_frame) {

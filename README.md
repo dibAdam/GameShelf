@@ -49,9 +49,11 @@ Measured on the same PC and library as version 2:
 
 | | Version 2 (C#) | Version 3 (Rust) |
 |---|---|---|
-| Memory, idle on the home screen | about 510 MB | about 190 MB |
-| CPU, idle | about 0.9% of one core | about 1.2% of one core |
-| CPU while a trailer plays | about 10% of one core | about 20% of one core |
+| Window on screen after starting | about 330 ms | about 150 ms |
+| Memory, idle on the home screen | about 540 MB | about 200 MB |
+| CPU, idle on the home screen (music on) | about 2.8% of one core | about 2.3% of one core |
+
+While a trailer plays, version 3 uses about 11% of one core (decoding, sound and drawing together). Version 3 draws only when something changes: between frames of a trailer it redraws the last screen with the new picture instead of rebuilding the whole interface, and it sleeps until the next picture is due.
 
 Trailers are decoded on the graphics card with Windows Media Foundation. Version 3 also fixes a few things version 2 got wrong: half-downloaded trailers are cleaned up, and the uninstaller also refuses drive roots, the Windows folder and links (junctions).
 

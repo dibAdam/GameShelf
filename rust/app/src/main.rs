@@ -5,6 +5,7 @@
 //! command line in the same order as version 2's Program.Main.
 #![windows_subsystem = "windows"]
 
+mod shell;
 mod sys;
 mod ui;
 
@@ -111,29 +112,19 @@ fn run() -> i32 {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("GameShelf")
         .with_app_id("GameShelf")
-        .with_fullscreen(true)
         .with_min_inner_size([640.0, 360.0])
         .with_inner_size([1600.0, 900.0]);
     if snapshot.is_some() {
         // snapshots are always 1920x1080, like version 2's
-        viewport = viewport.with_fullscreen(false).with_decorations(false).with_inner_size([1920.0, 1080.0]);
+        viewport = viewport.with_decorations(false).with_inner_size([1920.0, 1080.0]);
+    } else {
+        // like version 2, GameShelf opens full screen (F11 switches to a window)
+        viewport = viewport.with_fullscreen(true);
     }
     if let Some(i) = icon {
         viewport = viewport.with_icon(std::sync::Arc::new(i));
     }
-    let options = eframe::NativeOptions {
-        viewport,
-        renderer: eframe::Renderer::Glow,
-        ..Default::default()
-    };
-    let r = eframe::run_native(
-        "GameShelf",
-        options,
-        Box::new(move |cc| {
-            let app = ui::App::new(cc, snapshot, snap_menu, returned);
-            Ok(Box::new(ui::Shell { app }))
-        }),
-    );
+    let r = shell::run(viewport, egui::Context::default(), move |ctx, waker| ui::Shell { app: ui::App::new(ctx, waker, snapshot, snap_menu, returned) });
     if let Err(e) = r {
         gs_core::log::error(&format!("window: {e}"));
         return 1;
