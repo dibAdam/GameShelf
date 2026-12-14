@@ -242,12 +242,6 @@ impl App {
         toggle(&mut items, "Back up saves before uninstalling", "Keeps a copy you can restore if you reinstall the game", '\u{E78C}', self.lib.backup_saves, |a, v| {
             a.lib.backup_saves = v;
         });
-        let ver_idx = items.len() as i64;
-        items.push(
-            MenuEntry::new("Version", Some("Go back to an older version of GameShelf".into()), move |a| a.open_versions(ver_idx))
-                .i('\u{E946}')
-                .v(format!("Version {}", super::v2::CURRENT_VERSION)),
-        );
         self.show_menu("Settings", Some("Changes are saved right away".into()), items, at, Some(Rc::new(|a: &mut App| a.open_main_menu(4))), None, Some('\u{E713}'));
     }
 

@@ -39,11 +39,11 @@ GameShelf finds your PC games, shows them on one smooth shelf with artwork, and 
 - Safety checks refuse to touch system folders, store library roots, other games, or anything outside the game's own folders
 
 **Versions**
-- Every installed version is kept. Switch back to an earlier one from **Settings → Version** or the Start-menu shortcut **GameShelf - Switch version**. Your library, play time and save backups stay, and Windows settings a newer version changed (graphics card choices, power mode) are put back first
+- Version 3 is the only version in the app; it has no version menu. Versions 1 and 2 (the C# code in `src/`) stay in this repository, and `Switch-GameShelfVersion.ps1` still switches between versions saved in `versions\<n>` if you install them again
 
 ## Version 3 (Rust)
 
-Version 3 is the same GameShelf rewritten in Rust (in `rust/`): the same screens, controls, settings and files, so you can switch between version 2 and version 3 at any time and keep your library, play time, artwork and save backups. It is a single self-contained `GameShelf.exe` (no .NET needed).
+Version 3 is the same GameShelf rewritten in Rust (in `rust/`): the same screens, controls, settings and files, so moving from version 2 keeps your library, play time, artwork and save backups. It is a single self-contained `GameShelf.exe` (no .NET needed).
 
 Measured on the same PC and library as version 2:
 
@@ -62,7 +62,7 @@ Trailers are decoded on the graphics card with Windows Media Foundation. Version
 .\Install-V3.ps1   # saves it as version 3 next to the installed version; add -Use to switch to it now
 ```
 
-After `Install-V3.ps1`, pick **Version 3** in **Settings → Versions** (or run the **GameShelf - Switch version** shortcut). Switching back to version 2 works the same way.
+To switch an install that runs version 2 over to version 3, run `Install-V3.ps1 -Use`.
 
 ## Requirements
 

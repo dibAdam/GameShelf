@@ -502,7 +502,6 @@ impl App {
                 "storage" => self.open_storage(0),
                 "search" => self.open_search(Some("el")),
                 "filters" => self.open_filters(-1),
-                "versions" => self.open_versions(0),
                 "library" => self.open_library(0),
                 "settings2" => self.open_settings(12),
                 "trailer" => self.after(1000, |a| a.start_trailer()),

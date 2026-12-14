@@ -13,8 +13,6 @@ use gs_core::GameEntry;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-pub const CURRENT_VERSION: i32 = 3;
-
 // ================================================================ state
 
 #[derive(Default)]
@@ -1175,80 +1173,5 @@ impl App {
         );
     }
 
-    // ================================================================ versions
-
-    pub fn open_versions(&mut self, back: i64) {
-        let mut saved = sys::shell::saved_versions();
-        if !saved.contains(&CURRENT_VERSION) {
-            saved.insert(0, CURRENT_VERSION);
-        }
-        let mut items: Vec<MenuEntry> = Vec::new();
-        for v in saved {
-            let cur = v == CURRENT_VERSION;
-            items.push(
-                MenuEntry::new(format!("Version {v}{}", if cur { "  (this one)" } else { "" }), Some(if cur { "You're using this version".into() } else { version_blurb(v) }), move |a| {
-                    if cur {
-                        a.sfx(Snd::Bump);
-                        return;
-                    }
-                    a.confirm_switch_version(v, back);
-                })
-                .i(if cur { '\u{E73E}' } else { '\u{E777}' }),
-            );
-        }
-        self.show_menu(
-            "Versions",
-            Some("Switch to another version of GameShelf any time. Your games, play time and save backups stay.".into()),
-            items,
-            0,
-            Some(Rc::new(move |a: &mut App| a.open_settings(back))),
-            None,
-            Some('\u{E946}'),
-        );
-    }
-
-    fn confirm_switch_version(&mut self, v: i32, back: i64) {
-        let Some(script) = sys::shell::switch_script() else {
-            self.toast("The version switcher isn't installed");
-            return;
-        };
-        let sub = if v < CURRENT_VERSION {
-            format!("GameShelf closes and reopens as version {v}. The graphics card and power settings version {CURRENT_VERSION} made are put back. Your library, play time and save backups stay.")
-        } else {
-            format!("GameShelf closes and reopens as version {v}.")
-        };
-        self.show_menu(
-            &format!("Go to version {v}?"),
-            Some(sub),
-            vec![
-                MenuEntry::new(format!("Stay on version {CURRENT_VERSION}"), None, move |a| a.open_versions(back)).i('\u{E72B}'),
-                MenuEntry::new(format!("Switch to version {v}"), None, move |a| match sys::shell::run_switch_script(&script, v) {
-                    Ok(()) => {
-                        a.save();
-                        // the switcher closes the background helper itself and starts it again on the chosen version
-                        a.request_close();
-                    }
-                    Err(e) => {
-                        gs_core::log::err("switch version", &e);
-                        a.toast(format!("Couldn't switch: {e}"));
-                    }
-                })
-                .i('\u{E777}'),
-            ],
-            0,
-            Some(Rc::new(move |a: &mut App| a.open_versions(back))),
-            None,
-            Some('\u{E946}'),
-        );
-    }
-
-}
-
-fn version_blurb(v: i32) -> String {
-    match v {
-        1 => "Before graphics card boost, trailers, search, storage, save backups and light bar".into(),
-        2 => "The version before this rebuild (same features, built with .NET)".into(),
-        _ => format!("Switch to version {v}"),
-    }
 }
 

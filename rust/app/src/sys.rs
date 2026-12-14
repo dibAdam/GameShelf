@@ -355,8 +355,6 @@ pub mod shell {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
@@ -471,45 +469,6 @@ pub mod shell {
         v
     }
 
-    fn install_dir() -> Option<std::path::PathBuf> {
-        std::path::Path::new(&gs_core::exe_path()).parent().map(|p| p.to_path_buf())
-    }
-
-    /// Versions saved next to the installed copy (versions\1\GameShelf.exe, ...), newest first.
-    pub fn saved_versions() -> Vec<i32> {
-        let mut list = Vec::new();
-        if let Some(d) = install_dir().map(|d| d.join("versions")) {
-            if let Ok(rd) = std::fs::read_dir(d) {
-                for e in rd.flatten() {
-                    let name = e.file_name().to_string_lossy().to_string();
-                    if let Ok(n) = name.parse::<i32>() {
-                        if e.path().is_dir() && e.path().join("GameShelf.exe").is_file() {
-                            list.push(n);
-                        }
-                    }
-                }
-            }
-        }
-        list.sort_by(|a, b| b.cmp(a));
-        list
-    }
-
-    pub fn switch_script() -> Option<String> {
-        let p = install_dir()?.join("Switch-GameShelfVersion.ps1");
-        if p.is_file() {
-            Some(p.to_string_lossy().to_string())
-        } else {
-            None
-        }
-    }
-
-    pub fn run_switch_script(script: &str, v: i32) -> std::io::Result<()> {
-        Command::new("powershell.exe")
-            .raw_arg(format!("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\" -Version {v} -Open"))
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map(|_| ())
-    }
 }
 
 /// Watches a folder for new or removed games (FileSystemWatcher in version 2).
