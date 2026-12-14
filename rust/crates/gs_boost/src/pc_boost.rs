@@ -20,9 +20,15 @@ pub const GPU_VALUE: &str = "GpuPreference=2;";
 
 /// The strongest graphics card's name, e.g. "NVIDIA GeForce RTX 4060 Laptop GPU" (None if there's only one card).
 /// Asks WMI the first time (a few hundred ms), then remembers.
+static GPU_NAME: OnceLock<String> = OnceLock::new();
+
+/// `dedicated_gpu` without waiting: None while the first look (a WMI query, up to seconds) hasn't finished.
+pub fn dedicated_gpu_if_known() -> Option<Option<String>> {
+    GPU_NAME.get().map(|n| if n.is_empty() { None } else { Some(n.clone()) })
+}
+
 pub fn dedicated_gpu() -> Option<String> {
-    static NAME: OnceLock<String> = OnceLock::new();
-    let n = NAME.get_or_init(|| {
+    let n = GPU_NAME.get_or_init(|| {
         let names = win::wmi_strings("SELECT Name FROM Win32_VideoController", "Name").unwrap_or_default();
         let names: Vec<String> = names.into_iter().flatten().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
         pick_dedicated(&names).unwrap_or_default()

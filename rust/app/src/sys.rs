@@ -180,7 +180,7 @@ pub mod shortcuts {
 }
 
 pub mod boost {
-    pub use gs_boost::{apply_gpu, begin_game, dedicated_gpu, end_game, has_battery, plugged_in, short_gpu, undo_gpu, watcher_running};
+    pub use gs_boost::{apply_gpu, begin_game, dedicated_gpu, dedicated_gpu_if_known, end_game, has_battery, plugged_in, short_gpu, undo_gpu, watcher_running};
 
     /// "Best performance" was turned on for a game and not put back yet.
     pub fn power_boost_active() -> bool {

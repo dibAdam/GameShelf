@@ -87,6 +87,11 @@ pub struct MenuEntry {
 
 impl MenuEntry {
     pub fn new(label: impl Into<String>, detail: Option<String>, act: impl Fn(&mut App) + 'static) -> MenuEntry {
+        let step = std::any::type_name_of_val(&act);
+        let act = move |a: &mut App| {
+            crate::hang::at(step);
+            act(a)
+        };
         MenuEntry { label: label.into(), detail: detail.filter(|d| !d.is_empty()), icon: None, value: None, toggle: -1, act: Some(Rc::new(act)) }
     }
     pub fn i(mut self, icon: char) -> Self {
@@ -357,12 +362,16 @@ impl App {
         done: impl FnOnce(&mut App, T) + Send + 'static,
         failed: impl FnOnce(&mut App, String) + Send + 'static,
     ) {
+        let step = std::any::type_name_of_val(&done);
         let tx = self.done_tx.clone();
         let ctx = self.ctx.clone();
         let _ = std::thread::Builder::new().name("work".into()).spawn(move || {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
                 Ok(r) => {
-                    let _ = tx.send(Box::new(move |app: &mut App| done(app, r)));
+                    let _ = tx.send(Box::new(move |app: &mut App| {
+                        crate::hang::at(step);
+                        done(app, r)
+                    }));
                 }
                 Err(e) => {
                     let msg = panic_text(&e);
@@ -391,7 +400,14 @@ impl App {
 
     /// Runs `act` once after `ms` milliseconds (a one-shot DispatcherTimer).
     pub fn after(&mut self, ms: u64, act: impl Fn(&mut App) + 'static) {
-        self.timers.push((Instant::now() + Duration::from_millis(ms), Rc::new(act)));
+        let step = std::any::type_name_of_val(&act);
+        self.timers.push((
+            Instant::now() + Duration::from_millis(ms),
+            Rc::new(move |a: &mut App| {
+                crate::hang::at(step);
+                act(a)
+            }),
+        ));
     }
 
     pub fn sfx(&self, s: Snd) {
@@ -585,6 +601,7 @@ impl App {
         anim::set_frame_time(now);
 
         // window state
+        crate::hang::at("tick: window state");
         let (focused, minimized) = ctx.input(|i| (i.viewport().focused.unwrap_or(true), i.viewport().minimized.unwrap_or(false)));
         if focused != self.focused || minimized != self.minimized {
             let was_focused = self.focused;
@@ -600,11 +617,14 @@ impl App {
         }
 
         // finished background work
+        crate::hang::at("tick: background results");
         while let Ok(f) = self.done_rx.try_recv() {
             f(self);
         }
+        crate::hang::at("tick: pictures");
         self.images.poll();
 
+        crate::hang::at("tick: timers");
         // timers
         if now >= self.clock_next {
             self.clock_next = now + Duration::from_secs(10);
@@ -636,6 +656,7 @@ impl App {
         for a in due {
             a(self);
         }
+        crate::hang::at("tick: trailer and auto scan");
         self.v2_tick(now);
         if let Some(cap) = &self.capture {
             if cap.expired() {
@@ -643,6 +664,7 @@ impl App {
             }
         }
 
+        crate::hang::at("tick: controller");
         self.pad_events();
 
         if self.close_requested && !self.closed {
@@ -676,11 +698,13 @@ impl App {
         let ctx = self.ctx.clone();
         let now = Instant::now();
         self.frames += 1;
+        crate::hang::at("frame: keyboard and mouse");
         self.keyboard_and_mouse(&ctx);
 
         // draw
         let screen = ui.max_rect();
         let painter = ui.painter().clone();
+        crate::hang::at("frame: drawing");
         self.hits.clear();
         self.paint(&painter, screen);
 
@@ -749,7 +773,11 @@ pub struct UiSender {
 
 impl UiSender {
     pub fn send(&self, f: impl FnOnce(&mut App) + Send + 'static) {
-        let _ = self.tx.send(Box::new(f));
+        let step = std::any::type_name_of_val(&f);
+        let _ = self.tx.send(Box::new(move |a: &mut App| {
+            crate::hang::at(step);
+            f(a)
+        }));
         self.ctx.request_repaint();
     }
 }

@@ -233,6 +233,7 @@ impl<C: Content> Runner<C> {
         let Some(win) = self.win.as_mut() else { return };
         let visible = win.info.visible().unwrap_or(true);
         if visible && self.content.video_due(now).is_some_and(|t| t <= now) {
+            crate::hang::at("trailer: next picture");
             let mut gfx = Gfx { gl: &win.gl, painter: &mut win.painter };
             match self.content.video_step(&mut gfx) {
                 VideoStep::NewFrame => self.paint_cached(),
@@ -258,6 +259,7 @@ impl<C: Content> Runner<C> {
         if size[0] == 0 || size[1] == 0 {
             return;
         }
+        crate::hang::at("trailer: paint");
         win.painter.clear(size, clear);
         win.painter.paint_primitives(size, win.cached_ppp, &win.cached);
         if let Err(e) = win.surface.swap_buffers(&win.gl_ctx) {
@@ -325,12 +327,14 @@ impl<C: Content> Runner<C> {
         win.info.events.clear();
         win.state.handle_platform_output(&win.window, out.platform_output);
 
+        crate::hang::at("tessellate");
         let size: [u32; 2] = win.window.inner_size().into();
         let ppp = out.pixels_per_point;
         let prims = ctx.tessellate(out.shapes, ppp);
         let mut delta = out.textures_delta;
         if size[0] > 0 && size[1] > 0 {
             win.painter.clear(size, clear);
+            crate::hang::at("paint");
             win.painter.paint_and_update_textures(size, ppp, &prims, &mut delta);
             let mut shots = Vec::new();
             for a in win.actions.drain(..) {
@@ -344,6 +348,7 @@ impl<C: Content> Runner<C> {
                     cb.complete(image.clone());
                 }
             }
+            crate::hang::at("swap buffers");
             if let Err(e) = win.surface.swap_buffers(&win.gl_ctx) {
                 gs_core::log::error(&format!("swap: {e}"));
             }
@@ -392,6 +397,7 @@ impl<C: Content> Runner<C> {
 
 impl<C: Content> ApplicationHandler<Wake> for Runner<C> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        let _pass = crate::hang::Pass::begin();
         if self.win.is_some() {
             return;
         }
@@ -408,6 +414,7 @@ impl<C: Content> ApplicationHandler<Wake> for Runner<C> {
     }
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: Wake) {
+        let _pass = crate::hang::Pass::begin();
         match event {
             Wake::Pass(at) => self.want_pass(at),
             Wake::Video => {} // `about_to_wait` asks the app when the picture is due
@@ -415,6 +422,8 @@ impl<C: Content> ApplicationHandler<Wake> for Runner<C> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let _pass = crate::hang::Pass::begin();
+        crate::hang::at("window event");
         let Some(win) = self.win.as_mut() else { return };
         let mut now_please = false;
         match &event {
@@ -437,6 +446,7 @@ impl<C: Content> ApplicationHandler<Wake> for Runner<C> {
             WindowEvent::Occluded(o) => win.info.occluded = Some(*o),
             _ => {}
         }
+        crate::hang::at("window event: egui");
         let r = win.state.on_window_event(&win.window, &event);
         if r.repaint || now_please {
             self.want_pass(Instant::now());
@@ -448,6 +458,7 @@ impl<C: Content> ApplicationHandler<Wake> for Runner<C> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let _pass = crate::hang::Pass::begin();
         if self.exiting {
             return;
         }

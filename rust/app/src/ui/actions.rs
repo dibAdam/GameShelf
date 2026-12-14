@@ -193,7 +193,8 @@ impl App {
                 .t(on),
             );
         }
-        if let Some(_gpu) = sys::boost::dedicated_gpu() {
+        // only once known: the first look runs in the background at start and can take seconds
+        if let Some(Some(_gpu)) = sys::boost::dedicated_gpu_if_known() {
             let short = sys::boost::short_gpu();
             let label = format!("Games use the {short}");
             toggle(&mut items, &label, "Every game runs on your strongest graphics card for more FPS", '\u{E7F4}', self.lib.gpu_boost, move |a, v| {

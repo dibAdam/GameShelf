@@ -921,7 +921,7 @@ impl App {
             MenuEntry::new("Settings", Some("Performance, controller, trailers, sounds, shortcuts and more".into()), |a| a.open_settings(0)).i('\u{E713}'),
             MenuEntry::new("Help", Some("How GameShelf works: controls, adding games, playing".into()), |a| a.show_guide()).i('\u{E897}'),
         ];
-        if sys::ds4::installed() {
+        if self.status.ds4_installed {
             items.push(
                 MenuEntry::new("DS4Windows", Some("Open the controller app".into()), |a| {
                     a.close_overlay();

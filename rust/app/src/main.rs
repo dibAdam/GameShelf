@@ -5,6 +5,7 @@
 //! command line in the same order as version 2's Program.Main.
 #![windows_subsystem = "windows"]
 
+mod hang;
 mod shell;
 mod sys;
 mod ui;
@@ -147,6 +148,7 @@ fn run() -> i32 {
     if let Some(i) = icon {
         viewport = viewport.with_icon(std::sync::Arc::new(i));
     }
+    hang::start();
     let r = shell::run(viewport, egui::Context::default(), move |ctx, waker| ui::Shell { app: ui::App::new(ctx, waker, snapshot, snap_menu, returned) });
     if let Err(e) = r {
         gs_core::log::error(&format!("window: {e}"));
