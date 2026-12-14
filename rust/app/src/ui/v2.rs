@@ -136,6 +136,8 @@ impl App {
         }
         self.setup_auto_detect();
         self.keep_lightbar(&[2500, 6000, 10000]);
+        // a look for a newer GameShelf once everything has settled, then every few hours
+        self.after(15_000, |a| a.check_updates());
         self.auto.last_quiet_scan = Some(Instant::now());
         if self.lib.auto_detect {
             // a quiet look for new or removed games a few seconds after opening, once everything has settled
@@ -153,6 +155,22 @@ impl App {
                 sys::boost::end_game();
             }
         });
+    }
+
+    /// Installs a newer GameShelf from GitHub if there is one (in the background; it opens next time).
+    pub fn check_updates(&mut self) {
+        self.spawn(
+            || {
+                sys::update::cleanup_old();
+                sys::update::check_and_apply()
+            },
+            |a, out| {
+                if let sys::update::Outcome::Updated(v) = out {
+                    a.toast(format!("GameShelf {v} is installed. It opens the next time you start GameShelf."));
+                }
+            },
+        );
+        self.after(6 * 3600 * 1000, |a| a.check_updates());
     }
 
     pub fn v2_tick(&mut self, now: Instant) {

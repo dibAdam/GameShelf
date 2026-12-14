@@ -160,6 +160,16 @@ pub fn startup_cli() -> i32 {
 
 /// `--background`: the background helper (Agent.Run).
 pub fn background_cli() -> i32 {
+    if std::env::args().any(|a| a == "--updated") {
+        // started by the helper of the version before: wait (up to 10 s) for it to go
+        agent::AFTER_UPDATE.store(true, std::sync::atomic::Ordering::Relaxed);
+        for _ in 0..100 {
+            if !agent::is_running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
     agent::run()
 }
 

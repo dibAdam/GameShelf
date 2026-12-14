@@ -52,6 +52,24 @@ fn run() -> i32 {
             None => 1,
         };
     }
+    if has(&args, "--install-self") {
+        return match gs_update::install_self() {
+            Ok(()) => 0,
+            Err(e) => {
+                gs_core::log::error(&format!("Install: {e}"));
+                1
+            }
+        };
+    }
+    if has(&args, "--update-now") {
+        // one look for a newer version now; the outcome goes to %LOCALAPPDATA%\GameShelf\update-result.txt
+        let out = gs_update::check_and_apply();
+        let _ = std::fs::write(gs_core::store::dir().join("update-result.txt"), format!("{out:?}"));
+        return if matches!(out, gs_update::Outcome::Failed(_)) { 1 } else { 0 };
+    }
+    if has(&args, "--remove-gameshelf") {
+        return remove_gameshelf();
+    }
     if has(&args, "--undo-system-changes") {
         return gs_boost::undo_cli();
     }
@@ -81,6 +99,11 @@ fn run() -> i32 {
     }
     if arg_after(&args, "--set-setting", 2).is_some() {
         return gs_ds4::cli::set_setting_cli(&args);
+    }
+
+    // a downloaded GameShelf.exe installs itself on its first start and opens the installed copy
+    if let Some(code) = gs_update::first_run(&args) {
+        return code;
     }
 
     let snapshot = arg_after(&args, "--snapshot", 1).map(str::to_string);
@@ -129,6 +152,35 @@ fn run() -> i32 {
         gs_core::log::error(&format!("window: {e}"));
         return 1;
     }
+    0
+}
+
+/// `--remove-gameshelf` (the "Installed apps" entry): asks, closes GameShelf, puts back the Windows settings it
+/// changed, and removes the program, its shortcuts and entries. The library and artwork stay.
+fn remove_gameshelf() -> i32 {
+    if !gs_update::remove_prompt() {
+        return 0;
+    }
+    gs_ds4::agent::stop();
+    for _ in 0..30 {
+        let h = gs_ds4::agent::find_ui_window();
+        if h == 0 {
+            break;
+        }
+        // SAFETY: posting WM_CLOSE to another process's top-level window.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                Some(windows::Win32::Foundation::HWND(h as *mut _)),
+                windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                windows::Win32::Foundation::WPARAM(0),
+                windows::Win32::Foundation::LPARAM(0),
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    gs_boost::undo_cli();
+    gs_update::remove_files();
+    gs_update::removed_notice();
     0
 }
 

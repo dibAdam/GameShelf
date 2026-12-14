@@ -33,3 +33,4 @@ gs_boost = { path = "../crates/gs_boost" }
 gs_ds4 = { path = "../crates/gs_ds4" }
 gs_uninstall = { path = "../crates/gs_uninstall" }
 gs_trailers = { path = "../crates/gs_trailers" }
+gs_update = { path = "../crates/gs_update" }

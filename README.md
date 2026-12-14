@@ -4,6 +4,19 @@ A full-screen, console-style game launcher for Windows, made to be used from the
 
 GameShelf finds your PC games, shows them on one smooth shelf with artwork, and launches them with the right controller setup. It works together with [DS4Windows](https://github.com/Ryochan7/DS4Windows): most games get the controller as an Xbox pad, and games that support PlayStation controllers natively can be switched to **PS4 mode** per game. GameShelf switches back by itself when you quit.
 
+## Download
+
+1. Open [Releases](https://github.com/dibAdam/GameShelf/releases/latest) and download **GameShelf.exe**.
+2. Run it. It installs itself for your Windows user (no administrator rights needed), adds Start menu and desktop shortcuts, and opens.
+   Windows may say *"Windows protected your PC"* because the program isn't signed: choose **More info**, then **Run anyway**.
+3. That's it. GameShelf updates itself: when a new version is published here it downloads it in the background (checked against its SHA-256) and uses it the next time it starts.
+
+For PS4 mode and the controller features, install [DS4Windows](https://github.com/Ryochan7/DS4Windows) too. To remove GameShelf: **Settings → Apps → Installed apps → GameShelf → Uninstall** (your library and artwork stay in `%LOCALAPPDATA%\GameShelf`).
+
+## Publishing an update
+
+Raise the number in the `VERSION` file (for example `3.1.0` → `3.1.1`) and push to `main`. The [Release workflow](.github/workflows/release.yml) builds `GameShelf.exe` on GitHub and publishes it as release `v3.1.1`; every installed GameShelf picks it up within a few hours (when it opens, and every 6 hours while it runs). Pushes that don't change `VERSION` don't reach anyone. To try a build on this PC without publishing it, run `.\rust\build.ps1` then `.\Install-V3.ps1`.
+
 ## Features
 
 **Library**
@@ -59,10 +72,8 @@ Trailers are decoded on the graphics card with Windows Media Foundation. Version
 
 ```powershell
 .\rust\build.ps1   # builds .\out\v3\GameShelf.exe (needs Rust with the MSVC toolchain)
-.\Install-V3.ps1   # saves it as version 3 next to the installed version; add -Use to switch to it now
+.\Install-V3.ps1   # installs that build on this PC (like a download would), without publishing it
 ```
-
-To switch an install that runs version 2 over to version 3, run `Install-V3.ps1 -Use`.
 
 ## Requirements
 
@@ -119,6 +130,7 @@ With **Download artwork & game info** turned on (Settings), GameShelf sends game
 | `perf.ps1` | Smoothness and CPU/GPU measurement |
 | `rust/` | Version 3 (Rust): `app/` is GameShelf.exe, `crates/` hold the library code, one crate per area |
 | `rust/build.ps1`, `Install-V3.ps1` | Build and install version 3 |
+| `rust/crates/gs_update/`, `.github/workflows/release.yml` | Installing from a download, updating from GitHub Releases, removing |
 
 ## Testing
 

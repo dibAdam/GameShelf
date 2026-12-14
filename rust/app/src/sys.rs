@@ -235,6 +235,10 @@ pub mod backups {
     pub use gs_uninstall::save_backups::{all, delete, dir, for_game, restore, SaveBackupInfo};
 }
 
+pub mod update {
+    pub use gs_update::{check_and_apply, cleanup_old, Outcome};
+}
+
 pub mod trailers {
     pub use gs_trailers::trailers::{cache_bytes, clear, get};
     pub use gs_trailers::{Frame, Player};

@@ -43,6 +43,9 @@ use crate::{ds4, win32, xinput};
 pub const MUTEX_NAME: &str = "GameShelf.Agent.v1";
 pub const QUIT_NAME: &str = "GameShelf.Agent.Quit.v1";
 
+/// This helper was started by an older one after an update (`--background --updated`).
+pub static AFTER_UPDATE: AtomicBool = AtomicBool::new(false);
+
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const MUTEX_MODIFY_STATE: u32 = 0x0001;
 const EVENT_MODIFY_STATE: u32 = 0x0002;
@@ -233,6 +236,10 @@ struct Host {
     /// ignore buttons already held when the helper starts
     was_held: bool,
     next_ds4_check: Instant,
+    /// next look for a newer GameShelf on GitHub
+    next_update: Instant,
+    /// next look whether a newer GameShelf was installed (then this helper restarts on it)
+    next_version_look: Instant,
     wd: Arc<Watchdog>,
     exiting: bool,
 }
@@ -337,6 +344,8 @@ fn host_run(quit: HANDLE) {
             wait_for_ui_until: None,
             was_held: true,
             next_ds4_check: Instant::now() + Duration::from_secs(20),
+            next_update: Instant::now() + Duration::from_secs(180),
+            next_version_look: Instant::now() + Duration::from_secs(60),
             wd: Arc::new(Watchdog {
                 checking: AtomicBool::new(false),
                 gave_up: AtomicBool::new(false),
@@ -513,12 +522,42 @@ fn exit_thread(host: &mut Host) {
     unsafe { PostQuitMessage(0) };
 }
 
+/// Looks for a newer GameShelf every few hours (off this thread), and restarts the helper on a newer installed
+/// version. True when the helper is quitting for that.
+fn updates(host: &mut Host) -> bool {
+    let now = Instant::now();
+    if now >= host.next_update {
+        host.next_update = now + Duration::from_secs(6 * 3600);
+        let _ = std::thread::Builder::new().name("update".into()).spawn(|| {
+            gs_update::cleanup_old();
+            gs_update::check_and_apply();
+        });
+    }
+    if now >= host.next_version_look {
+        host.next_version_look = now + Duration::from_secs(60);
+        // once per helper: a helper started for an update never restarts itself again (no loop if the swap failed)
+        if !AFTER_UPDATE.load(Ordering::Relaxed) && gs_update::installed_is_newer() {
+            match win32::spawn(&gs_core::exe_path(), "--background --updated") {
+                Ok(_) => {
+                    exit_thread(host);
+                    return true;
+                }
+                Err(e) => gs_core::log::err("Agent.update", &e),
+            }
+        }
+    }
+    false
+}
+
 fn tick(host: &mut Host) {
     if host.exiting {
         return;
     }
     if unsafe { WaitForSingleObject(host.quit, 0) } == WAIT_OBJECT_0 {
         exit_thread(host);
+        return;
+    }
+    if updates(host) {
         return;
     }
 

@@ -34,18 +34,40 @@ pub struct Ds4Health {
     pub last_good_plug: Option<NaiveDateTime>,
 }
 
-/// DS4Windows.exe: %LOCALAPPDATA%\Programs\DS4Windows, else %USERPROFILE%\Downloads\win-x64. None when missing.
+/// DS4Windows.exe: %LOCALAPPDATA%\Programs\DS4Windows, %USERPROFILE%\Downloads\win-x64, a running DS4Windows,
+/// then other usual places (Program Files, Downloads, the desktop). None when it can't be found.
 pub fn exe() -> Option<String> {
-    let p = gs_core::local_app_data().join(r"Programs\DS4Windows\DS4Windows.exe");
-    if p.is_file() {
+    let local = gs_core::local_app_data().join(r"Programs\DS4Windows\DS4Windows.exe");
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+    let first = [local, home.join(r"Downloads\win-x64\DS4Windows.exe")];
+    if let Some(p) = first.iter().find(|p| p.is_file()) {
         return Some(p.to_string_lossy().into_owned());
     }
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
-    let alt = home.join(r"Downloads\win-x64\DS4Windows.exe");
-    if alt.is_file() {
-        Some(alt.to_string_lossy().into_owned())
-    } else {
-        None
+    if let Some(p) = win32::process_ids_by_name("DS4Windows").into_iter().find_map(win32::process_path) {
+        return Some(p);
+    }
+    let mut more = Vec::new();
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(pf) = std::env::var_os(var) {
+            more.push(PathBuf::from(pf).join(r"DS4Windows\DS4Windows.exe"));
+        }
+    }
+    for d in [r"Downloads\DS4Windows", r"Downloads\DS4Windows\win-x64", r"Desktop\DS4Windows", r"DS4Windows"] {
+        more.push(home.join(d).join("DS4Windows.exe"));
+    }
+    more.into_iter().find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Where DS4Windows keeps its settings, profiles and logs: next to the program when Profiles.xml is there
+/// (portable, how GameShelf's own setup installs it), else %APPDATA%\DS4Windows (its installer's default).
+pub fn config_dir() -> Option<String> {
+    let d = dir()?;
+    if Path::new(&d).join("Profiles.xml").is_file() {
+        return Some(d);
+    }
+    match std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("DS4Windows")) {
+        Some(a) if a.join("Profiles.xml").is_file() => Some(a.to_string_lossy().into_owned()),
+        _ => Some(d),
     }
 }
 
@@ -66,7 +88,7 @@ pub fn running() -> bool {
 
 /// Creates Profiles\PS4Mode.xml (a copy of Default.xml that outputs a DualShock 4) when it's missing.
 pub fn ensure_profile() {
-    let Some(dir) = dir() else { return };
+    let Some(dir) = config_dir() else { return };
     let prof = Path::new(&dir).join(r"Profiles\PS4Mode.xml");
     if prof.is_file() {
         return;
@@ -154,7 +176,7 @@ fn run_command(args: &str) -> std::io::Result<()> {
 }
 
 fn log_path() -> Option<PathBuf> {
-    dir().map(|d| Path::new(&d).join(r"Logs\ds4windows_log.txt"))
+    config_dir().map(|d| Path::new(&d).join(r"Logs\ds4windows_log.txt"))
 }
 
 /// When DS4Windows' log was last written. None when DS4Windows isn't installed or the time can't be read

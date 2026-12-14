@@ -1,0 +1,86 @@
+# Publishes a GameShelf release whenever the version in the VERSION file goes up on main.
+# Installed copies of GameShelf look for the newest release and update themselves from it.
+#
+# To release: raise VERSION (for example 3.1.0 -> 3.1.1) and push to main.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read VERSION
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must look like 3.1.0, not '$v'" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          gh release view "v$v" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            "Release v$v already exists: nothing to do. Raise VERSION to publish a new one."
+            "skip=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "skip=false" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
+
+      - name: Set up Rust
+        if: steps.version.outputs.skip == 'false'
+        shell: pwsh
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.version.outputs.skip == 'false'
+        with:
+          workspaces: rust
+
+      - name: Test
+        if: steps.version.outputs.skip == 'false'
+        working-directory: rust
+        run: cargo test --release -p gs_update
+
+      - name: Build GameShelf.exe
+        if: steps.version.outputs.skip == 'false'
+        working-directory: rust
+        run: cargo build --release -p gameshelf
+
+      - name: Publish the release
+        if: steps.version.outputs.skip == 'false'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item rust\target\release\GameShelf.exe dist\GameShelf.exe
+          $exe = Get-Item dist\GameShelf.exe
+          if ($exe.VersionInfo.FileVersion -ne $v) { throw "GameShelf.exe says version $($exe.VersionInfo.FileVersion), VERSION says $v" }
+          $hash = (Get-FileHash dist\GameShelf.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist\GameShelf.exe.sha256 "$hash  GameShelf.exe" -Encoding ascii -NoNewline
+          $notes = @"
+          **Download GameShelf.exe below and run it.** It installs itself for your Windows user (no administrator rights needed), adds Start menu and desktop shortcuts, and keeps itself up to date from here.
+
+          Windows may say "Windows protected your PC" because the program isn't signed: choose **More info**, then **Run anyway**.
+
+          To remove GameShelf: Settings > Apps > Installed apps > GameShelf > Uninstall.
+
+          SHA-256 of GameShelf.exe: ``$hash``
+          "@
+          gh release create "v$v" dist\GameShelf.exe dist\GameShelf.exe.sha256 --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "GameShelf $v" --notes $notes

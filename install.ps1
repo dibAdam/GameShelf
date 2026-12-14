@@ -10,7 +10,8 @@ $log   = @()
 # 1. GameShelf itself. A running copy can't be overwritten, but it can be renamed out of the way.
 #    Every version is also kept in versions\<n> so you can switch back (Switch-GameShelfVersion.ps1).
 New-Item -ItemType Directory -Force $prog | Out-Null
-$newVersion = [int](Get-Content (Join-Path $here 'VERSION') -Raw).Trim()
+# this script installs version 2 (the C# build in .\out); VERSION now holds version 3's number
+$newVersion = 2
 $verFile = Join-Path $prog 'version.txt'
 $oldExe = Join-Path $prog 'GameShelf.exe'
 if ((Test-Path $oldExe) -and -not (Test-Path $verFile)) {

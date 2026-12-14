@@ -15,7 +15,9 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYBD_EVENT_FLAGS};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SetForegroundWindow,
@@ -108,6 +110,19 @@ pub fn processes() -> Vec<(u32, String)> {
 /// Process.GetProcessesByName: the ids of the processes with this name (case ignored).
 pub fn process_ids_by_name(name: &str) -> Vec<u32> {
     processes().into_iter().filter(|(_, n)| eq_ignore_case(n, name)).map(|(id, _)| id).collect()
+}
+
+/// The full path of a running program (None when it can't be read, e.g. it already ended).
+pub fn process_path(pid: u32) -> Option<String> {
+    // SAFETY: a query-only handle, closed below; the buffer's size is passed in and updated by the call.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(h);
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
 }
 
 /// String.Equals(a, b, StringComparison.OrdinalIgnoreCase).
