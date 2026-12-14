@@ -221,3 +221,30 @@ fn os_error_text() {
     assert!(!m.contains("os error"), "{m}");
     assert!(!m.is_empty());
 }
+
+#[test]
+fn playing_marker() {
+    // nothing else on this PC holds it (only GameShelf 3.1.3+ makes it, while a game runs)
+    if crate::agent::game_playing() {
+        return;
+    }
+    let a = crate::agent::Playing::begin();
+    assert!(crate::agent::game_playing());
+    let b = crate::agent::Playing::begin(); // the watcher taking over from GameShelf
+    drop(a);
+    assert!(crate::agent::game_playing());
+    drop(b);
+    assert!(!crate::agent::game_playing());
+}
+
+#[test]
+fn shortcuts_in_games_defaults_off() {
+    // a library.json written before the setting existed
+    let p = std::env::temp_dir().join(format!("gs-old-lib-{}.json", std::process::id()));
+    std::fs::write(&p, r#"{"PadShortcut":1040}"#).unwrap();
+    let lib = gs_core::store::load_from(&p);
+    let _ = std::fs::remove_file(&p);
+    assert_eq!(lib.pad_shortcut, 1040);
+    assert!(!lib.shortcuts_in_games);
+    assert!(!gs_core::LibraryData::default().shortcuts_in_games);
+}

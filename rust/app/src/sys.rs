@@ -70,6 +70,7 @@ pub mod startup {
 /// one worker thread, so a quick "stop, then start again" can never finish the wrong way round.
 pub mod agent {
     pub use gs_ds4::agent::status_file;
+    pub use gs_ds4::agent::Playing;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::{Mutex, OnceLock};
 

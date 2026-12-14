@@ -39,7 +39,7 @@ Raise the number in the `VERSION` file (for example `3.1.0` → `3.1.1`) and pus
 - The DS4 light bar takes the colour of the selected game (picked from its cover and corrected for the LEDs)
 - Controller battery level in the top bar, with a low-battery warning
 - A short rumble when you select something
-- Open GameShelf from anywhere with a controller button combination or a keyboard shortcut (Settings)
+- Open GameShelf from anywhere with a controller button combination or a keyboard shortcut (Settings). They pause while a game is running, so games get those buttons and keys (Settings → Shortcuts during games turns that off)
 - If DS4Windows stops itself after a controller error (for example after a Bluetooth reconnect), the background helper starts it again, up to three times
 
 **Home screen**

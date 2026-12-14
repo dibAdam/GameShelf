@@ -112,6 +112,7 @@ pub fn watch_cli(args: &[String], end_game: impl Fn()) -> i32 {
 pub fn watch(id: &str, end_game: impl Fn()) -> i32 {
     let lib = gs_core::store::load();
     let Some(g) = lib.game(id) else { return 1 };
+    let _playing = agent::Playing::begin(); // the helper pauses the shortcuts while this lives
     let ps4 = g.is_ps4();
     let names = runner::watch_names(g);
     let began = Local::now();
@@ -174,7 +175,7 @@ pub fn background_cli() -> i32 {
 }
 
 /// `--set-setting <name> <value>` (when "--set-setting" is followed by two values): StartupMode,
-/// RunInBackground (1/true), PadShortcut, KeyShortcut or KeyMods. Saves the library and updates the
+/// RunInBackground (1/true), PadShortcut, KeyShortcut, KeyMods or ShortcutsInGames (1/true). Saves the library and updates the
 /// startup entry. 1 for an unknown name.
 pub fn set_setting_cli(args: &[String]) -> i32 {
     let (Some(name), Some(value)) = (arg_after(args, "--set-setting", 1), arg_after(args, "--set-setting", 2)) else {
@@ -188,6 +189,7 @@ pub fn set_setting_cli(args: &[String]) -> i32 {
         "PadShortcut" => lib.pad_shortcut = n,
         "KeyShortcut" => lib.key_shortcut = n,
         "KeyMods" => lib.key_mods = n,
+        "ShortcutsInGames" => lib.shortcuts_in_games = value == "1" || value.eq_ignore_ascii_case("true"),
         _ => return 1,
     }
     gs_core::store::save(&lib);

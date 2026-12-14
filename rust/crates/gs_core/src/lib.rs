@@ -225,6 +225,9 @@ pub struct LibraryData {
     /// 1 Alt, 2 Ctrl, 4 Shift, 8 Win
     #[serde(default)]
     pub key_mods: i32,
+    /// the shortcuts also work while a game is running (off: they pause so game button combos work)
+    #[serde(default)]
+    pub shortcuts_in_games: bool,
     #[serde(default)]
     pub sounds_off: bool,
     #[serde(default)]
@@ -301,6 +304,7 @@ impl Default for LibraryData {
             pad_shortcut: 0,
             key_shortcut: 0,
             key_mods: 0,
+            shortcuts_in_games: false,
             sounds_off: false,
             music_off: false,
             sound_volume: 60,

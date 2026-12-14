@@ -126,7 +126,7 @@ impl App {
             .t(self.lib.run_in_background),
         );
         items.push(
-            MenuEntry::new("Controller shortcut", Some("Opens GameShelf from anywhere, even mid-game in Xbox mode".into()), |a| a.open_shortcut_menu(true))
+            MenuEntry::new("Controller shortcut", Some("Opens GameShelf from anywhere".into()), |a| a.open_shortcut_menu(true))
                 .i('\u{E7FC}')
                 .v(sys::shortcuts::pad_text(self.lib.pad_shortcut)),
         );
@@ -136,12 +136,34 @@ impl App {
                 .v(sys::shortcuts::key_text(self.lib.key_shortcut, self.lib.key_mods)),
         );
         items.push(
+            MenuEntry::new(
+                "Shortcuts during games",
+                Some(
+                    if self.lib.shortcuts_in_games {
+                        "Your shortcut opens GameShelf even mid-game"
+                    } else {
+                        "Paused while you play, so the game gets those buttons and keys"
+                    }
+                    .into(),
+                ),
+                |a| {
+                    a.lib.shortcuts_in_games = !a.lib.shortcuts_in_games;
+                    let helper = a.lib.run_in_background;
+                    a.save_settings(helper);
+                    a.toast(if a.lib.shortcuts_in_games { "Shortcuts now work during games" } else { "Shortcuts pause while you play" });
+                    a.open_settings(4);
+                },
+            )
+            .i('\u{E7FC}')
+            .t(self.lib.shortcuts_in_games),
+        );
+        items.push(
             MenuEntry::new("Sound effects", Some("Clicks and chimes as you move around".into()), |a| {
                 a.lib.sounds_off = !a.lib.sounds_off;
                 sys::sfx::set_sounds_on(!a.lib.sounds_off);
                 a.save();
                 a.sfx(Snd::Toggle);
-                a.open_settings(4);
+                a.open_settings(5);
             })
             .i('\u{E767}')
             .t(!self.lib.sounds_off),
@@ -153,7 +175,7 @@ impl App {
                 sys::sfx::set_volume(v as f32 / 100.0);
                 a.sfx(Snd::Select); // a sample at the new level
                 a.save();
-                a.open_settings(5);
+                a.open_settings(6);
             })
             .i('\u{E994}')
             .v(format!("{}%", self.lib.sound_volume)),
@@ -163,7 +185,7 @@ impl App {
                 a.lib.music_off = !a.lib.music_off;
                 sys::sfx::set_music_on(!a.lib.music_off);
                 a.save();
-                a.open_settings(6);
+                a.open_settings(7);
             })
             .i('\u{EC4F}')
             .t(!self.lib.music_off),
@@ -175,7 +197,7 @@ impl App {
                 if a.lib.fetch_artwork {
                     a.fetch_artwork();
                 }
-                a.open_settings(7);
+                a.open_settings(8);
             })
             .i('\u{E896}')
             .t(self.lib.fetch_artwork),
@@ -760,6 +782,8 @@ impl App {
         let cancel = self.cancel_wait.clone();
         let ui = self.ui_sender();
         self.run_bg_or(move || {
+            // the background helper pauses the shortcuts until the game ends (the watcher takes over later)
+            let _playing = sys::agent::Playing::begin();
             let names = sys::runner::watch_names(&g);
             if sys::ds4::installed() {
                 let st = sys::ds4::read_status();

@@ -24,7 +24,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::Shell::{
-    ExtractIconExW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE,
+    ExtractIconExW, SHQueryUserNotificationState, Shell_NotifyIconW, QUNS_RUNNING_D3D_FULL_SCREEN, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -42,6 +42,8 @@ use crate::{ds4, win32, xinput};
 
 pub const MUTEX_NAME: &str = "GameShelf.Agent.v1";
 pub const QUIT_NAME: &str = "GameShelf.Agent.Quit.v1";
+/// Held while a game started from GameShelf runs (by the game watcher, or by GameShelf while it waits).
+pub const PLAYING_NAME: &str = "GameShelf.Playing.v1";
 
 /// This helper was started by an older one after an update (`--background --updated`).
 pub static AFTER_UPDATE: AtomicBool = AtomicBool::new(false);
@@ -99,6 +101,70 @@ pub fn stop() {
 pub fn restart() {
     stop();
     launch();
+}
+
+/// Tells the helper a game started from GameShelf is running, for as long as this lives (so it pauses the
+/// shortcuts). Several can live at once (GameShelf while it waits, then the game watcher).
+pub struct Playing(Option<HANDLE>);
+
+impl Playing {
+    pub fn begin() -> Playing {
+        let name = win32::wide(PLAYING_NAME);
+        Playing(unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }.ok())
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        if let Some(h) = self.0.take() {
+            win32::close(h);
+        }
+    }
+}
+
+/// A game started from GameShelf is running (some `Playing` lives).
+pub fn game_playing() -> bool {
+    let name = win32::wide(PLAYING_NAME);
+    match unsafe { OpenMutexW(SYNCHRONIZATION_ACCESS_RIGHTS(SYNCHRONIZE), false, PCWSTR(name.as_ptr())) } {
+        Ok(h) => {
+            win32::close(h);
+            true
+        }
+        Err(e) => e.code() == E_ACCESSDENIED,
+    }
+}
+
+/// The program in front is a game: one of the library's games (by process name), or anything running in
+/// exclusive full screen (games started outside GameShelf). Never GameShelf itself.
+fn game_in_front(game_names: &[String]) -> bool {
+    let fg = win32::get_foreground_window();
+    if fg == 0 {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(win32::hwnd(fg), Some(&mut pid)) };
+    let name = win32::process_path(pid).map(|p| gs_core::exes::file_stem(&p)).unwrap_or_default();
+    if win32::eq_ignore_case(&name, "GameShelf") {
+        return false;
+    }
+    if !name.is_empty() && game_names.iter().any(|n| win32::eq_ignore_case(n, &name)) {
+        return true;
+    }
+    matches!(unsafe { SHQueryUserNotificationState() }, Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// The process names of every game in the library (read off the UI thread: it looks inside game folders).
+fn library_game_names() -> Vec<String> {
+    let lib = gs_core::store::load();
+    let mut out: Vec<String> = Vec::new();
+    for g in &lib.games {
+        for n in crate::runner::watch_names(g) {
+            if !out.iter().any(|x| win32::eq_ignore_case(x, &n)) {
+                out.push(n);
+            }
+        }
+    }
+    out
 }
 
 /// Finds GameShelf's main window (not this helper and not the game watcher): the main window of another
@@ -230,6 +296,17 @@ struct Host {
     taskbar_created: u32,
     pad_mask: i32,
     pad_index: i32,
+    /// the keyboard shortcut (virtual key, modifiers), 0 = not set
+    key: (i32, i32),
+    hotkey_on: bool,
+    /// the shortcuts keep working during games (the setting)
+    in_games: bool,
+    /// a game is running or in front: the shortcuts are paused
+    paused: bool,
+    next_game_check: Instant,
+    /// the library games' process names, refreshed off this thread
+    game_names: Arc<Mutex<Vec<String>>>,
+    next_names: Instant,
     next_pad_scan: Option<Instant>,
     last_trigger: Option<Instant>,
     wait_for_ui_until: Option<Instant>,
@@ -329,7 +406,7 @@ fn host_run(quit: HANDLE) {
         };
 
         let tb = win32::wide("TaskbarCreated");
-        let host = Host {
+        let mut host = Host {
             quit,
             tray_hwnd,
             hotkey_hwnd,
@@ -339,6 +416,13 @@ fn host_run(quit: HANDLE) {
             taskbar_created: RegisterWindowMessageW(PCWSTR(tb.as_ptr())),
             pad_mask: lib.pad_shortcut,
             pad_index: -1,
+            key: (lib.key_shortcut, lib.key_mods),
+            hotkey_on: false,
+            in_games: lib.shortcuts_in_games,
+            paused: false,
+            next_game_check: Instant::now(),
+            game_names: Arc::new(Mutex::new(Vec::new())),
+            next_names: Instant::now(),
             next_pad_scan: None,
             last_trigger: None,
             wait_for_ui_until: None,
@@ -355,18 +439,7 @@ fn host_run(quit: HANDLE) {
             exiting: false,
         };
         add_tray(&host);
-
-        let mut status = "none";
-        if lib.key_shortcut != 0 {
-            let ok = RegisterHotKey(
-                Some(hotkey_hwnd),
-                HOTKEY_ID,
-                HOT_KEY_MODIFIERS((lib.key_mods | shortcuts::MOD_NO_REPEAT) as u32),
-                lib.key_shortcut as u32,
-            )
-            .is_ok();
-            status = if ok { "ok" } else { "taken" };
-        }
+        let status = register_key(&mut host);
         let _ = std::fs::write(status_file(), status);
 
         HOST.with(|h| *h.borrow_mut() = Some(host));
@@ -394,6 +467,65 @@ fn host_run(quit: HANDLE) {
                 let _ = DestroyIcon(host.icon);
             }
         }
+    }
+}
+
+/// Registers the keyboard shortcut with Windows: "none" (not set), "ok" or "taken" (another app has it).
+fn register_key(host: &mut Host) -> &'static str {
+    let (vk, mods) = host.key;
+    if vk == 0 || host.hotkey_on {
+        return if vk == 0 { "none" } else { "ok" };
+    }
+    let ok = unsafe {
+        RegisterHotKey(Some(host.hotkey_hwnd), HOTKEY_ID, HOT_KEY_MODIFIERS((mods | shortcuts::MOD_NO_REPEAT) as u32), vk as u32)
+    }
+    .is_ok();
+    host.hotkey_on = ok;
+    if ok { "ok" } else { "taken" }
+}
+
+/// Gives the keyboard shortcut back to Windows, so the game in front gets those keys.
+fn unregister_key(host: &mut Host) {
+    if host.hotkey_on {
+        unsafe {
+            let _ = UnregisterHotKey(Some(host.hotkey_hwnd), HOTKEY_ID);
+        }
+        host.hotkey_on = false;
+    }
+}
+
+/// Once a second: pauses the shortcuts while a game runs or is in front (unless they should work in games),
+/// and turns them back on after.
+fn check_games(host: &mut Host) {
+    if host.in_games || (host.pad_mask == 0 && host.key.0 == 0) {
+        return;
+    }
+    let now = Instant::now();
+    if now < host.next_game_check {
+        return;
+    }
+    host.next_game_check = now + Duration::from_secs(1);
+    if now >= host.next_names {
+        host.next_names = now + Duration::from_secs(10 * 60);
+        let names = host.game_names.clone();
+        let _ = std::thread::Builder::new().name("Agent.GameNames".into()).spawn(move || {
+            let list = library_game_names();
+            *names.lock().unwrap_or_else(|e| e.into_inner()) = list;
+        });
+    }
+    let paused = game_playing() || {
+        let names = host.game_names.lock().unwrap_or_else(|e| e.into_inner());
+        game_in_front(&names)
+    };
+    if paused == host.paused {
+        return;
+    }
+    host.paused = paused;
+    host.was_held = true; // buttons held when the game ends don't open GameShelf
+    if paused {
+        unregister_key(host);
+    } else {
+        register_key(host);
     }
 }
 
@@ -449,7 +581,11 @@ unsafe extern "system" fn wnd_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             LRESULT(0)
         }
         WM_HOTKEY => {
-            with_host(show_ui);
+            with_host(|host| {
+                if !host.paused {
+                    show_ui(host);
+                }
+            });
             LRESULT(0)
         }
         TRAY_MSG => {
@@ -570,6 +706,7 @@ fn tick(host: &mut Host) {
     }
 
     check_ds4(host);
+    check_games(host);
 
     if host.pad_mask == 0 {
         return;
@@ -601,7 +738,7 @@ fn tick(host: &mut Host) {
     }
     let Some(st) = st else { return };
     let held = (st.gamepad.w_buttons as i32 & host.pad_mask) == host.pad_mask;
-    if held && !host.was_held {
+    if held && !host.was_held && !host.paused {
         show_ui(host);
     }
     host.was_held = held;

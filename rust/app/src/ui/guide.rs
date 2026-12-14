@@ -81,7 +81,7 @@ const PAGES: [Page; 4] = [
             ("controller shortcut", true),
             (" or a ", false),
             ("keyboard shortcut", true),
-            (" that opens GameShelf from anywhere, even in the middle of a game, and have it start with Windows.", false),
+            (" that opens GameShelf from anywhere, and have it start with Windows. While you play, the shortcut pauses so the game gets those buttons.", false),
             ("\n\nGameShelf keeps itself up to date.", false),
             ("\n\nYou can read this again any time from ", false),
             ("Menu \u{2192} Help", true),
