@@ -90,6 +90,57 @@ namespace GameShelf
             Thread.Sleep(1200); // let Windows register the new virtual controller
         }
 
+        // Starts DS4Windows' controller service again (same as pressing Start in its window).
+        public static void StartService()
+        {
+            if (!Installed || !Running) return;
+            try
+            {
+                var psi = new ProcessStartInfo(Exe, "-command Start");
+                psi.WorkingDirectory = Dir;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (var p = Process.Start(psi)) { if (p != null) p.WaitForExit(8000); }
+            }
+            catch (Exception ex) { Log.Error(ex); }
+        }
+
+        static string LogPath { get { return Path.Combine(Dir, @"Logs\ds4windows_log.txt"); } }
+
+        public static DateTime LogWriteTime
+        {
+            get { try { return Installed ? File.GetLastWriteTime(LogPath) : DateTime.MinValue; } catch { return DateTime.MinValue; } }
+        }
+
+        // Reads DS4Windows' log: did it stop itself right after an error (a failed virtual controller,
+        // not the user pressing Stop), and when did a virtual controller last plug in fine.
+        public static void ReadHealth(out bool stoppedAfterError, out DateTime lastGoodPlug)
+        {
+            stoppedAfterError = false;
+            lastGoodPlug = DateTime.MinValue;
+            if (!Installed) return;
+            string text;
+            try
+            {
+                using (var fs = new FileStream(LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    fs.Seek(Math.Max(0, fs.Length - 32768), SeekOrigin.Begin);
+                    using (var sr = new StreamReader(fs)) text = sr.ReadToEnd();
+                }
+            }
+            catch { return; }
+            DateTime lastFailure = DateTime.MinValue;
+            foreach (var line in text.Split('\n'))
+            {
+                DateTime t;
+                if (line.Length < 19 || !DateTime.TryParse(line.Substring(0, 19), out t)) continue;
+                if (line.Contains("|Starting...")) stoppedAfterError = false;
+                else if (line.Contains("Plugin Failed") || line.Contains("|ERROR|")) lastFailure = t;
+                else if (line.Contains("Stopped DS4Windows")) stoppedAfterError = (t - lastFailure).TotalSeconds < 15;
+                else if (line.Contains("Associated input controller")) lastGoodPlug = t;
+            }
+        }
+
         static readonly Regex ProfileRx = new Regex("using Profile \"([^\"]*)\"");
 
         public static Ds4Status ReadStatus()

@@ -21,6 +21,7 @@ namespace GameShelf
 
             if (args.Contains("--scan-only")) return ScanOnly();
             if (args.Contains("--fetch-info")) return FetchInfoCli();
+            if (args.Contains("--ds4-health")) { bool st; DateTime gp; Ds4.ReadHealth(out st, out gp); File.WriteAllText(args[Array.IndexOf(args, "--ds4-health") + 1], "stoppedAfterError=" + st + " lastGoodPlug=" + gp.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine); return 0; }
             if (args.Contains("--ds4-test")) return Ds4Test(args);
             if (args.Contains("--accent-test")) return AccentTest(args[Array.IndexOf(args, "--accent-test") + 1]);
             if (args.Contains("--boost-test"))

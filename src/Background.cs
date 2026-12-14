@@ -222,6 +222,12 @@ namespace GameShelf
         DateTime nextPadScan = DateTime.MinValue, lastTrigger = DateTime.MinValue, waitForUiUntil = DateTime.MinValue;
         bool wasHeld = true; // ignore buttons already held when the helper starts
 
+        // DS4Windows watchdog: if it shuts itself down after an error, start it again.
+        DateTime nextDs4Check = DateTime.Now.AddSeconds(20), lastLogSeen = DateTime.MinValue, lastDs4Restart = DateTime.MinValue;
+        int ds4Restarts;
+        volatile bool ds4Checking, ds4GaveUp;
+        bool ds4WarningShown;
+
         public AgentHost(EventWaitHandle quit)
         {
             this.quit = quit;
@@ -272,6 +278,8 @@ namespace GameShelf
                 if (h != IntPtr.Zero) { waitForUiUntil = DateTime.MinValue; Win32.ForceForeground(h); }
             }
 
+            CheckDs4();
+
             if (padMask == 0) return;
             var st = new XInput.STATE();
             bool ok = false;
@@ -292,6 +300,47 @@ namespace GameShelf
             bool held = (st.Gamepad.wButtons & padMask) == padMask;
             if (held && !wasHeld) ShowUi();
             wasHeld = held;
+        }
+
+        // Every 5 s, only when DS4Windows' log changed: if it stopped itself after an error
+        // (for example "ViGEm Device Plugin Failed" after a Bluetooth reconnect), press Start for it.
+        // Up to 3 tries, 30 s apart; the count resets once a controller plugs in fine again.
+        void CheckDs4()
+        {
+            if (ds4GaveUp && !ds4WarningShown)
+            {
+                ds4WarningShown = true;
+                tray.ShowBalloonTip(10000, "Controller not working",
+                    "DS4Windows keeps failing to set up the controller. Restart the PC (use Update and restart if offered).", ToolTipIcon.Warning);
+            }
+            if (ds4Checking || DateTime.Now < nextDs4Check) return;
+            nextDs4Check = DateTime.Now.AddSeconds(5);
+            var stamp = Ds4.LogWriteTime;
+            if (stamp == lastLogSeen) return; // nothing new in DS4Windows' log: no work
+            lastLogSeen = stamp;
+            ds4Checking = true;
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (!Ds4.Running) return;
+                    bool stopped; DateTime goodPlug;
+                    Ds4.ReadHealth(out stopped, out goodPlug);
+                    if (goodPlug > lastDs4Restart || (!stopped && (DateTime.Now - lastDs4Restart).TotalMinutes > 2))
+                    {
+                        ds4Restarts = 0;
+                        if (goodPlug > lastDs4Restart) { ds4GaveUp = false; ds4WarningShown = false; }
+                    }
+                    if (!stopped || ds4GaveUp) return;
+                    if ((DateTime.Now - lastDs4Restart).TotalSeconds < 30) { lastLogSeen = DateTime.MinValue; return; } // look again in 5 s
+                    if (ds4Restarts >= 3) { ds4GaveUp = true; return; }
+                    ds4Restarts++;
+                    lastDs4Restart = DateTime.Now;
+                    Ds4.StartService();
+                }
+                catch (Exception ex) { Log.Error(ex); }
+                finally { ds4Checking = false; }
+            });
         }
 
         void ShowUi()
