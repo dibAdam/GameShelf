@@ -551,7 +551,7 @@ impl App {
         self.run_bg(move || {
             sys::startup::apply(&settings); // keeps the startup entry pointing at this copy
             if settings.run_in_background {
-                sys::agent::launch();
+                sys::agent::launch_current(); // an older helper (from before an update) is swapped for this version
             }
             if !sys::ds4::installed() {
                 return;

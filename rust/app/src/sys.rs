@@ -114,9 +114,9 @@ pub mod agent {
         enqueue(gs_ds4::agent::launch);
     }
 
-    /// Starts the helper, after anything already asked for, and waits for it.
-    pub fn launch() {
-        let _ = enqueue(gs_ds4::agent::launch).recv();
+    /// Starts the helper, or restarts it when it is older than this GameShelf, and waits for it.
+    pub fn launch_current() {
+        let _ = enqueue(gs_ds4::agent::launch_current).recv();
     }
 
     /// Stops the helper, after anything already asked for, and waits for it.
@@ -304,16 +304,18 @@ pub mod dialogs {
     }
 
     pub fn pick_folder(title: &str) -> Option<String> {
-        new().set_title(title).pick_folder().map(|p| p.to_string_lossy().to_string())
+        crate::hang::waiting_for_user(|| new().set_title(title).pick_folder()).map(|p| p.to_string_lossy().to_string())
     }
 
     pub fn pick_image() -> Option<String> {
-        new()
-            .set_title("Choose an image")
-            .add_filter("Images", &["jpg", "jpeg", "png", "bmp", "webp"])
-            .add_filter("All files", &["*"])
-            .pick_file()
-            .map(|p| p.to_string_lossy().to_string())
+        crate::hang::waiting_for_user(|| {
+            new()
+                .set_title("Choose an image")
+                .add_filter("Images", &["jpg", "jpeg", "png", "bmp", "webp"])
+                .add_filter("All files", &["*"])
+                .pick_file()
+        })
+        .map(|p| p.to_string_lossy().to_string())
     }
 
     pub fn pick_exe(start_dir: Option<&str>) -> Option<String> {
@@ -323,7 +325,7 @@ pub mod dialogs {
                 d = d.set_directory(s);
             }
         }
-        d.pick_file().map(|p| p.to_string_lossy().to_string())
+        crate::hang::waiting_for_user(move || d.pick_file()).map(|p| p.to_string_lossy().to_string())
     }
 }
 

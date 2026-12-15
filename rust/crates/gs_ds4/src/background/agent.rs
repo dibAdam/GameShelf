@@ -15,8 +15,9 @@ use std::time::{Duration, Instant, SystemTime};
 use chrono::{Local, NaiveDateTime};
 use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Foundation::{
-    E_ACCESSDENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM,
+    E_ACCESSDENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0, WPARAM,
 };
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, OpenEventW, OpenMutexW, ReleaseMutex, SetEvent, WaitForSingleObject,
@@ -29,7 +30,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow,
-    DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetWindow, GetWindowTextLengthW, GetWindowTextW,
+    DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetWindow, GetWindowRect, GetWindowLongW, GWL_STYLE, WS_CAPTION, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible, KillTimer, LoadIconW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, SetTimer, TrackPopupMenu,
     TranslateMessage, GW_OWNER, HICON, HMENU, HWND_MESSAGE, IDI_APPLICATION, MF_STRING, MSG, TPM_RETURNCMD,
@@ -103,6 +104,25 @@ pub fn restart() {
     launch();
 }
 
+/// %LOCALAPPDATA%\GameShelf\helper-version.txt: the version of the helper that runs (written when it starts;
+/// helpers older than 3.1.4 never write it).
+fn version_file() -> std::path::PathBuf {
+    gs_core::store::dir().join("helper-version.txt")
+}
+
+/// Starts the helper, or restarts it when the running one is older than this GameShelf (an old helper keeps
+/// its old shortcut behaviour until it restarts; helpers from before 3.1.0 never update themselves).
+pub fn launch_current() {
+    if !is_running() {
+        launch();
+        return;
+    }
+    let running = std::fs::read_to_string(version_file()).ok().and_then(|s| gs_update::Version::parse(&s));
+    if running.is_none_or(|v| v < gs_update::Version::current()) {
+        restart();
+    }
+}
+
 /// Tells the helper a game started from GameShelf is running, for as long as this lives (so it pauses the
 /// shortcuts). Several can live at once (GameShelf while it waits, then the game watcher).
 pub struct Playing(Option<HANDLE>);
@@ -134,23 +154,52 @@ pub fn game_playing() -> bool {
     }
 }
 
-/// The program in front is a game: one of the library's games (by process name), or anything running in
-/// exclusive full screen (games started outside GameShelf). Never GameShelf itself.
-fn game_in_front(game_names: &[String]) -> bool {
+/// A game is on: one of the library's games is running (in front or not), or the program in front covers
+/// the whole screen (a game started outside GameShelf, in full screen or borderless). Never GameShelf itself,
+/// and never the desktop.
+fn game_on(game_names: &[String]) -> bool {
+    if !game_names.is_empty() {
+        let procs = win32::processes();
+        if procs.iter().any(|(_, p)| game_names.iter().any(|n| win32::eq_ignore_case(n, p))) {
+            return true;
+        }
+    }
+    front_fills_screen()
+}
+
+/// The window in front covers its whole monitor (or runs in exclusive full screen), and isn't GameShelf or
+/// the desktop/Explorer.
+fn front_fills_screen() -> bool {
     let fg = win32::get_foreground_window();
     if fg == 0 {
         return false;
     }
+    let h = win32::hwnd(fg);
     let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(win32::hwnd(fg), Some(&mut pid)) };
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
     let name = win32::process_path(pid).map(|p| gs_core::exes::file_stem(&p)).unwrap_or_default();
-    if win32::eq_ignore_case(&name, "GameShelf") {
+    if name.is_empty() || ["GameShelf", "explorer", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "LockApp"].iter().any(|x| win32::eq_ignore_case(&name, x)) {
         return false;
     }
-    if !name.is_empty() && game_names.iter().any(|n| win32::eq_ignore_case(n, &name)) {
+    if matches!(unsafe { SHQueryUserNotificationState() }, Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN) {
         return true;
     }
-    matches!(unsafe { SHQueryUserNotificationState() }, Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN)
+    unsafe {
+        // a window with a title bar (a maximized browser with the taskbar hidden) isn't a game
+        if (GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0) == WS_CAPTION.0 {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_err() {
+            return false;
+        }
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
 }
 
 /// The process names of every game in the library (read off the UI thread: it looks inside game folders).
@@ -247,6 +296,7 @@ pub fn run() -> i32 {
         win32::close(mutex);
         return 0;
     }
+    let _ = std::fs::write(version_file(), gs_update::Version::current().to_string());
     let qname = win32::wide(QUIT_NAME);
     match unsafe { CreateEventW(None, false, false, PCWSTR(qname.as_ptr())) } {
         Ok(quit) => {
@@ -515,7 +565,7 @@ fn check_games(host: &mut Host) {
     }
     let paused = game_playing() || {
         let names = host.game_names.lock().unwrap_or_else(|e| e.into_inner());
-        game_in_front(&names)
+        game_on(&names)
     };
     if paused == host.paused {
         return;

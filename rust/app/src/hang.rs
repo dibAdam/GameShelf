@@ -73,6 +73,17 @@ impl Drop for Pass {
     }
 }
 
+/// Runs `f` without counting its time as a freeze: for a file picker, which waits for the user on purpose.
+pub fn waiting_for_user<T>(f: impl FnOnce() -> T) -> T {
+    let was = STARTED.swap(0, Ordering::AcqRel);
+    let r = f();
+    if was != 0 {
+        LOGGED.store(false, Ordering::Release);
+        STARTED.store(now_ms(), Ordering::Release);
+    }
+    r
+}
+
 /// What the UI thread is doing now.
 pub fn at(step: &'static str) {
     if let Ok(mut w) = WHERE.lock() {
