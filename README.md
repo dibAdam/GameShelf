@@ -1,8 +1,34 @@
+<div align="center">
+
 # GameShelf
 
-A full-screen, console-style game launcher for Windows, made to be used from the couch with a PlayStation 4 DualShock 4 controller (or a keyboard).
+**Your PC games deserve a home.**
 
-GameShelf finds your PC games, shows them on one smooth shelf with artwork, and launches them with the right controller setup. It works together with [DS4Windows](https://github.com/Ryochan7/DS4Windows): most games get the controller as an Xbox pad, and games that support PlayStation controllers natively can be switched to **PS4 mode** per game. GameShelf switches back by itself when you quit.
+A free, full-screen game launcher for Windows that feels like a console. All your games on one shelf, made for the couch and a controller.
+
+[![Download](https://img.shields.io/github/v/release/dibAdam/GameShelf?label=Download&style=for-the-badge&color=4f8cff)](https://github.com/dibAdam/GameShelf/releases/latest)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-333?style=for-the-badge)
+
+<img src="docs/screenshots/home.jpg" alt="GameShelf home screen: a shelf of game covers with the selected game's artwork, details and Play button" width="100%">
+
+</div>
+
+## Why GameShelf
+
+- 🎮 **Made for a controller.** Browse, search and play without touching the mouse. PS4 and Xbox controllers, keyboard and mouse all work.
+- 📚 **Every game in one place.** Finds Steam, Epic Games and Riot games, plus games in any folder you choose.
+- 🎬 **Looks like a console.** Cover art, backgrounds, game info and trailers are added for you.
+- ⚡ **Out of the way while you play.** It closes its window when the game starts and comes back when you quit.
+- 🚀 **More speed.** Games run on your strongest graphics card, with Windows in *Best performance* while you play.
+- 🧹 **Frees up space.** See what's filling your drives, and uninstall games with your saves backed up first.
+
+## Screenshots
+
+| Game info | Menu |
+|:---:|:---:|
+| <img src="docs/screenshots/game-info.jpg" alt="Game page with play time, size, description and screenshots"> | <img src="docs/screenshots/menu.jpg" alt="Main menu with search, filters, storage, library and settings"> |
+| **Search with your controller** | **Storage** |
+| <img src="docs/screenshots/search.jpg" alt="On-screen keyboard filtering the shelf as you type"> | <img src="docs/screenshots/storage.jpg" alt="Storage page with free space per drive and games by size"> |
 
 ## Download
 
@@ -13,11 +39,23 @@ GameShelf finds your PC games, shows them on one smooth shelf with artwork, and 
 
 For PS4 mode and the controller features, install [DS4Windows](https://github.com/Ryochan7/DS4Windows) too. To remove GameShelf: **Settings → Apps → Installed apps → GameShelf → Uninstall** (your library and artwork stay in `%LOCALAPPDATA%\GameShelf`).
 
-## Publishing an update
+**You need:** Windows 10 or 11. Xbox controllers, keyboard and mouse work without installing anything else.
 
-Raise the number in the `VERSION` file (for example `3.1.0` → `3.1.1`) and push to `main`. The [Release workflow](.github/workflows/release.yml) builds `GameShelf.exe` on GitHub and publishes it as release `v3.1.1`; every installed GameShelf picks it up within a few hours (when it opens, and every 6 hours while it runs). Pushes that don't change `VERSION` don't reach anyone. To try a build on this PC without publishing it, run `.\rust\build.ps1` then `.\Install-V3.ps1`.
+## Controls
 
-## Features
+| Controller | Keyboard | Action |
+|---|---|---|
+| ✕ | Enter | Play / select |
+| ○ | Esc / Backspace | Back |
+| △ | Y | Switch Xbox / PS4 mode |
+| □ | O | Game options |
+| Options or Share | Esc on the home screen | Menu |
+| D-pad / stick ↓ | ↓ | Game info |
+| L1 / R1 | Page Up / Page Down | Jump 5 games |
+| | F11 | Full screen / window |
+| | F3, Ctrl+F or typing | Search |
+
+## All features
 
 **Library**
 - Finds Steam, Epic Games and Riot games, plus the games in any folders you add (Library → Game folders). Only games are added: it looks for what games ship (Unreal, Unity and other engines, Steam/GOG/Epic files, game archives), so other programs in the folder are left out. Anything it misses can be added with Library → Add a game
@@ -52,10 +90,33 @@ Raise the number in the `VERSION` file (for example `3.1.0` → `3.1.1`) and pus
 - Saves are backed up to a zip before uninstalling and can be restored later (Storage → Save backups, or Options → Restore saves on the reinstalled game)
 - Safety checks refuse to touch system folders, store library roots, other games, or anything outside the game's own folders
 
-**Versions**
-- Version 3 is the only version in the app; it has no version menu. Versions 1 and 2 (the C# code in `src/`) stay in this repository, and `Switch-GameShelfVersion.ps1` still switches between versions saved in `versions\<n>` if you install them again
+## Privacy
 
-## Version 3 (Rust)
+With **Download artwork & game info** turned on (Settings), GameShelf sends game names and Steam app IDs to the Steam store to fetch artwork, game info and trailers. Turn it off to keep everything offline. Nothing else is sent anywhere.
+
+## For developers
+
+GameShelf is written in Rust (in `rust/`). Versions 1 and 2 were written in C# and stay in `src/`.
+
+<details>
+<summary><b>Build it yourself</b></summary>
+
+```powershell
+.\rust\build.ps1   # builds .\out\v3\GameShelf.exe (needs Rust with the MSVC toolchain)
+.\Install-V3.ps1   # installs that build on this PC (like a download would), without publishing it
+```
+
+</details>
+
+<details>
+<summary><b>Publish an update</b></summary>
+
+Raise the number in the `VERSION` file (for example `3.1.0` → `3.1.1`) and push to `main`. The [Release workflow](.github/workflows/release.yml) builds `GameShelf.exe` on GitHub and publishes it as release `v3.1.1`; every installed GameShelf picks it up within a few hours (when it opens, and every 6 hours while it runs). Pushes that don't change `VERSION` don't reach anyone. To try a build on this PC without publishing it, run `.\rust\build.ps1` then `.\Install-V3.ps1`.
+
+</details>
+
+<details>
+<summary><b>Version 3 compared with version 2</b></summary>
 
 Version 3 is the same GameShelf rewritten in Rust (in `rust/`): the same screens, controls, settings and files, so moving from version 2 keeps your library, play time, artwork and save backups. It is a single self-contained `GameShelf.exe` (no .NET needed).
 
@@ -71,20 +132,12 @@ While a trailer plays, version 3 uses about 11% of one core (decoding, sound and
 
 Trailers are decoded on the graphics card with Windows Media Foundation. Version 3 also fixes a few things version 2 got wrong: half-downloaded trailers are cleaned up, and the uninstaller also refuses drive roots, the Windows folder and links (junctions).
 
-```powershell
-.\rust\build.ps1   # builds .\out\v3\GameShelf.exe (needs Rust with the MSVC toolchain)
-.\Install-V3.ps1   # installs that build on this PC (like a download would), without publishing it
-```
+</details>
 
-## Requirements
+<details>
+<summary><b>Build the old C# versions</b></summary>
 
-- Windows 10 or 11
-- .NET Framework 4.8 (included with Windows)
-- [DS4Windows](https://github.com/Ryochan7/DS4Windows) for the DualShock 4 (optional; without it GameShelf works with any Xbox-compatible controller, keyboard and mouse)
-
-No SDK, Visual Studio or downloads are needed to build: it uses the C# compiler that ships with Windows.
-
-## Build and install
+They need .NET Framework 4.8 (included with Windows) and build with the C# compiler that ships with Windows. `Switch-GameShelfVersion.ps1` switches between versions saved in `versions\<n>`.
 
 ```powershell
 .\build.ps1      # compiles to .\out\GameShelf.exe
@@ -95,25 +148,10 @@ No SDK, Visual Studio or downloads are needed to build: it uses the C# compiler 
 
 User data (library, artwork, trailers, save backups, logs) lives in `%LOCALAPPDATA%\GameShelf`.
 
-## Controls
+</details>
 
-| Controller | Keyboard | Action |
-|---|---|---|
-| ✕ | Enter | Play / select |
-| ○ | Esc / Backspace | Back |
-| △ | Y | Switch Xbox / PS4 mode |
-| □ | O | Game options |
-| Options or Share | Esc on the home screen | Menu |
-| D-pad / stick ↓ | ↓ | Game info |
-| L1 / R1 | Page Up / Page Down | Jump 5 games |
-| | F11 | Full screen / window |
-| | F3, Ctrl+F or typing | Search |
-
-## Privacy
-
-With **Download artwork & game info** turned on (Settings), GameShelf sends game names and Steam app IDs to the Steam store to fetch artwork, game info and trailers. Turn it off to keep everything offline. Nothing else is sent anywhere.
-
-## Project layout
+<details>
+<summary><b>Project layout</b></summary>
 
 | Path | What it is |
 |---|---|
@@ -133,7 +171,10 @@ With **Download artwork & game info** turned on (Settings), GameShelf sends game
 | `rust/build.ps1`, `Install-V3.ps1` | Build and install version 3 |
 | `rust/crates/gs_update/`, `.github/workflows/release.yml` | Installing from a download, updating from GitHub Releases, removing |
 
-## Testing
+</details>
+
+<details>
+<summary><b>Testing</b></summary>
 
 ```powershell
 .\out\GameShelf.exe --uninstall-selftest report.txt workdir   # uninstall + save backup safety checks on fake games
@@ -147,3 +188,9 @@ Version 3 has unit tests for every crate:
 ```powershell
 cd rust; cargo test --workspace
 ```
+
+</details>
+
+---
+
+Game names, covers and artwork in the screenshots belong to their owners. GameShelf is not affiliated with them, Sony, Microsoft or Valve.
