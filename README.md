@@ -4,7 +4,7 @@
 
 **Your PC games deserve a home.**
 
-A free, full-screen game launcher for Windows that feels like a console. All your games on one shelf, made for the couch and a controller.
+A free, open-source, full-screen game launcher for Windows that feels like a console. All your games on one shelf, made for the couch and a controller.
 
 [![Download](https://img.shields.io/github/v/release/dibAdam/GameShelf?label=Download&style=for-the-badge&color=4f8cff)](https://github.com/dibAdam/GameShelf/releases/latest)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-333?style=for-the-badge)
@@ -193,4 +193,4 @@ cd rust; cargo test --workspace
 
 ---
 
-Game names, covers and artwork in the screenshots belong to their owners. GameShelf is not affiliated with them, Sony, Microsoft or Valve.
+GameShelf is open source under the [MIT License](LICENSE). Game names, covers and artwork in the screenshots belong to their owners and are not covered by it. GameShelf is not affiliated with them, Sony, Microsoft or Valve.
